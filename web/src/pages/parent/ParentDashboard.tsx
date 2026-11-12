@@ -1,4 +1,5 @@
-import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useContext, useRef } from 'react';
+import { useLiquidIndicator } from '../../liquid';
 import { Navigate, NavLink, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { api } from '../../api';
 import { SECTIONS, useSession } from '../../App';
@@ -89,23 +90,15 @@ export function ParentDashboard() {
   );
 }
 
-/** Tab bar whose highlight slides to the active tab. */
+/** Tab bar whose highlight flows to the active tab like a drop of liquid. */
 function Tabs({ id, label }: { id: string; label: string }) {
   const nav = useRef<HTMLElement>(null);
+  const ind = useRef<HTMLSpanElement>(null);
   const { pathname } = useLocation();
-  const [box, setBox] = useState<{ x: number; w: number } | null>(null);
-  useLayoutEffect(() => {
-    const measure = () => {
-      const el = nav.current?.querySelector<HTMLElement>('a.active');
-      if (el) setBox({ x: el.offsetLeft, w: el.offsetWidth });
-    };
-    measure();
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, [pathname]);
+  useLiquidIndicator(nav, ind, 'a.active', pathname);
   return (
     <nav className="tabs" aria-label={label} ref={nav}>
-      {box && <span className="tab-indicator" style={{ width: box.w, transform: `translateX(${box.x - 4}px)`, left: 4 }} aria-hidden />}
+      <span ref={ind} className="tab-indicator liquid" aria-hidden />
       {SECTIONS.map((s) => (
         <NavLink key={s.path} to={s.path ? `/app/p/${id}/${s.path}` : `/app/p/${id}`} end={s.path === ''} className={({ isActive }) => (isActive ? 'active' : '')}>
           <span className={`tab-ic t-${s.tone}`}><Icon name={s.icon} size={13} /></span>{s.label}

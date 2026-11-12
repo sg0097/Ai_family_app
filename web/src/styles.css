@@ -2102,3 +2102,77 @@ h1 em, h2 em, .big-title em { background: none; color: var(--soft-ink); font-sty
 @media (max-width: 980px) { .need-grid.four { grid-template-columns: 1fr 1fr; } }
 @media (max-width: 560px) { .need-grid.four { grid-template-columns: 1fr; } }
 .wa { white-space: pre-line; }
+
+
+/* ── Liquid motion ──────────────────────────────────────────────────────────
+   Things grow out of what you touched and settle with one soft spring.
+   Browsers without linear() fall back to the cubic-bezier on the line before. */
+:root {
+  --spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+  --spring-soft: cubic-bezier(0.3, 1.25, 0.5, 1);
+  --spring-soft: linear(0, 0.04, 0.139, 0.271, 0.417, 0.561, 0.693, 0.807, 0.9, 0.971, 1.023, 1.056, 1.076, 1.083, 1.082, 1.075, 1.065, 1.053, 1.041, 1.029, 1.019, 1.011, 1.004, 0.999, 0.996, 0.994, 0.993, 0.993, 0.995, 0.998, 1);
+  --spring: linear(0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.281 6.7%, 0.723 12.9%, 0.938 16.7%, 1.017 19.4%, 1.077 22.5%, 1.101 26.1%, 1.096 28.8%, 1.06 34.3%, 1.019 41.7%, 1.003 46.3%, 0.993 53.9%, 1.001 69.5%, 1);
+}
+
+/* Tabs: the highlight is driven by liquid.tsx, so no CSS transition fights it. */
+.tab-indicator.liquid { left: 0; transition: opacity 0.2s; will-change: transform, width; }
+
+/* Popovers and menus morph out of their button: a small pill at the corner that swells into the panel. */
+.menu-pop, .sayhi-pop { animation: liquid-in 0.62s var(--spring-soft) both; transform-origin: top right; }
+.menu-pop.up { animation-name: liquid-in-up; transform-origin: bottom left; }
+@keyframes liquid-in {
+  0% { clip-path: inset(0 0 calc(100% - 38px) calc(100% - 44px) round 19px); opacity: 0.4; filter: blur(4px); }
+  35% { opacity: 1; filter: blur(0); }
+  100% { clip-path: inset(-20px -20px -40px -20px round 14px); opacity: 1; }
+}
+@keyframes liquid-in-up {
+  0% { clip-path: inset(calc(100% - 38px) calc(100% - 120px) 0 0 round 19px); opacity: 0.4; filter: blur(4px); }
+  35% { opacity: 1; filter: blur(0); }
+  100% { clip-path: inset(-40px -20px -20px -20px round 14px); opacity: 1; }
+}
+/* Their contents arrive a beat later, as the shape settles. */
+.menu-pop > *, .sayhi-pop > * { animation: liquid-content 0.4s var(--ease) 0.08s both; }
+@keyframes liquid-content { from { opacity: 0; transform: translateY(-4px); } }
+
+/* Dialogs and the side sheet swell in the same way. */
+.modal { animation: liquid-modal 0.6s var(--spring-soft) both; }
+@keyframes liquid-modal { from { opacity: 0; transform: scale(0.92) translateY(8px); border-radius: 40px; } }
+.drawer { animation: liquid-drawer 0.6s var(--spring-soft) both; }
+@keyframes liquid-drawer { from { transform: translateX(40px); opacity: 0; } }
+
+/* The one tooltip, gliding between targets. */
+.liquid-tip {
+  position: fixed; top: 0; left: 0; z-index: 100; pointer-events: none;
+  max-width: 240px; padding: 6px 11px; border-radius: 10px;
+  background: #16181d; color: #fff; font-size: 0.78rem; font-weight: 600; line-height: 1.3;
+  box-shadow: 0 8px 24px -8px rgba(0, 0, 0, 0.35);
+  opacity: 0; scale: 0.6; transform-origin: center bottom;
+  transition: transform 0.5s var(--spring-soft), opacity 0.15s ease, scale 0.45s var(--spring-soft);
+}
+.liquid-tip[data-side='bottom'] { transform-origin: center top; }
+.liquid-tip.on { opacity: 1; scale: 1; }
+
+/* Buttons squish a little when pressed and spring back. */
+.btn, .tabs a, .suggest, .chip, .seg button, .segmented button { transition: transform 0.45s var(--spring), background 0.2s var(--ease), color 0.2s var(--ease), border-color 0.2s var(--ease), box-shadow 0.2s var(--ease); }
+.btn:active, .suggest:active, .chip:active, .segmented button:active { transform: scale(0.95); transition-duration: 0.08s; }
+
+/* Segmented controls: the chosen option swells into place. */
+.segmented button.on { animation: liquid-pick 0.5s var(--spring); }
+@keyframes liquid-pick { from { transform: scale(0.9); } }
+
+/* Page changes settle in softly. */
+.page-in { animation: liquid-page 0.5s var(--spring) both; }
+@keyframes liquid-page { from { opacity: 0; transform: translateY(10px) scale(0.995); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .menu-pop, .sayhi-pop, .menu-pop > *, .sayhi-pop > *, .modal, .drawer, .page-in, .segmented button.on { animation: none !important; }
+  .liquid-tip, .btn, .tabs a { transition: opacity 0.1s !important; }
+  .btn:active { transform: none; }
+}
+
+/* Sidebar: the active page's highlight is one shape that flows between items (liquid.tsx). */
+.side-sub { position: relative; }
+.side-indicator { position: absolute; top: 0; left: 0; border-radius: 12px; background: #f3f0ff; z-index: 0; opacity: 0; transition: opacity 0.2s; will-change: transform, height; pointer-events: none; }
+.side-sub .side-link { position: relative; z-index: 1; }
+.side-sub .side-link.active { background: transparent; }
+.side-sub .side-link:hover:not(.active) { background: rgba(0, 0, 0, 0.03); }

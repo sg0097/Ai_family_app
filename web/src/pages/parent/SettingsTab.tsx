@@ -24,7 +24,7 @@ export function SettingsTab() {
     if (!f) return;
     setErr('');
     try {
-      await api(`/parents/${id}`, { method: 'PATCH', body: { name: f.name, relationship: f.relationship, timezone: f.timezone, emergencyNumber: f.emergencyNumber, language: f.language } });
+      await api(`/parents/${id}`, { method: 'PATCH', body: { name: f.name, relationship: f.relationship, timezone: f.timezone, emergencyNumber: f.emergencyNumber, language: f.language, signAs: f.signAs?.trim() || null } });
       show('Saved ✓');
       reload();
     } catch (e2) {
@@ -62,6 +62,11 @@ export function SettingsTab() {
               <button key={l} type="button" role="radio" aria-checked={f.language === l} className={f.language === l ? 'on' : ''} onClick={() => setF({ ...f, language: l })}>{LANGUAGE_LABEL[l]}</button>
             ))}
           </div>
+        </div>
+        <div style={{ marginTop: 14 }}>
+          <label className="field-label" htmlFor="sign">What {f.name} calls you</label>
+          <input className="input" id="sign" maxLength={30} placeholder={f.ownerName.split(' ')[0]} value={f.signAs ?? ''} onChange={(e) => setF({ ...f, signAs: e.target.value })} />
+          <p className="hint">Every reminder is signed with it: “— {f.signAs?.trim() || f.ownerName.split(' ')[0]}”. Use the name only {f.name} uses for you, like “Pinku” or “your Guddu”.</p>
         </div>
         {err && <p className="error" style={{ marginTop: 12 }}>{err}</p>}
         <button className="btn" style={{ marginTop: 20 }}>Save changes</button>

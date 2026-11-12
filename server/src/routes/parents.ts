@@ -77,6 +77,7 @@ const profileBody = z.object({
   timezone: z.string().refine((tz) => DateTime.local().setZone(tz).isValid, 'Unknown timezone'),
   emergencyNumber: z.string().trim().min(1).max(20),
   language: z.enum(['HINGLISH', 'HINDI', 'ENGLISH']),
+  signAs: z.string().trim().max(30).nullable(),
 });
 
 // Readings the child can add by hand, e.g. from a doctor's visit.
@@ -213,7 +214,7 @@ export async function parentRoutes(app: FastifyInstance) {
 
   app.get<{ Params: { id: string } }>('/parents/:id/profile', async (req) => {
     const p = await ownParent(req, req.params.id);
-    return { id: p.id, name: p.name, relationship: p.relationship, phone: p.phone, timezone: p.timezone, emergencyNumber: p.emergencyNumber, language: p.language, consentStatus: p.consentStatus, consentAt: p.consentAt, createdAt: p.createdAt, isOwner: p.userId === req.user.sub, ownerName: p.user.name };
+    return { id: p.id, name: p.name, relationship: p.relationship, phone: p.phone, timezone: p.timezone, emergencyNumber: p.emergencyNumber, language: p.language, signAs: p.signAs, consentStatus: p.consentStatus, consentAt: p.consentAt, createdAt: p.createdAt, isOwner: p.userId === req.user.sub, ownerName: p.user.name };
   });
 
   app.get<{ Params: { id: string }; Querystring: { days?: string } }>('/parents/:id/trends', async (req) => {

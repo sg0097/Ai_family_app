@@ -138,22 +138,23 @@ export async function seedDemoParent(userId: string) {
     data: events.map(({ occIndex, ...e }) => ({ ...e, parentId: parent.id, source: e.type === 'SYMPTOM' ? 'LLM' : 'RULES', occurrenceId: occId(occIndex) })),
   });
 
-  // The child's alert history for the last week.
-  for (const a of alerted.filter((x) => x.at > now.minus({ days: 7 }))) {
-    const o = occurrences[a.index];
-    const id = occId(a.index)!;
+  // The child's evening notes for the last week: one a day, like care/rules.ts dailySummaries.
+  const week = await prisma.routineOccurrence.findMany({
+    where: { parentId: parent.id, localDate: { gte: now.setZone(zone).minus({ days: 7 }).toISODate()!, lt: now.setZone(zone).toISODate()! } },
+    include: { routine: { select: { name: true } } },
+  });
+  const byDay = new Map<string, typeof week>();
+  for (const o of week) byDay.set(o.localDate, [...(byDay.get(o.localDate) ?? []), o]);
+  for (const [date, list] of byDay) {
+    const done = list.filter((o) => o.status === 'DONE').length;
+    const notDone = list.filter((o) => o.status !== 'DONE').map((o) => o.routine.name);
+    const at = DateTime.fromISO(date, { zone }).set({ hour: 20, minute: 0 });
     await prisma.notification.create({
       data: {
-        userId, parentId: parent.id, routineId: a.routine.id, occurrenceId: id, kind: 'NOT_DONE',
-        // Same wording as the care rules (care/rules.ts).
-        title:
-          a.status === 'NOT_DONE'
-            ? `Mummy said “not yet” to ${a.routine.name}`
-            : ['BP', 'SUGAR', 'WATER'].includes(a.routine.type)
-              ? `No ${a.routine.name} reply from Mummy yet`
-              : `Mummy hasn’t confirmed ${a.routine.name} yet`,
-        body: `Reminder sent at ${DateTime.fromJSDate(o.scheduledFor as Date).setZone(zone).toFormat('h:mm a')}${o.followUpAt ? `, follow-up at ${DateTime.fromJSDate(o.followUpAt as Date).setZone(zone).toFormat('h:mm a')}` : ''}. No confirmation since. A quick call might help.`,
-        dedupeKey: `notdone:${id}`, createdAt: a.at.toJSDate(), readAt: a.at < now.minus({ days: 1 }) ? a.at.plus({ hours: 1 }).toJSDate() : null,
+        userId, parentId: parent.id, kind: 'DAILY',
+        title: `Mummy: ${done} of ${list.length} done today`,
+        body: notDone.length ? `Not done: ${notDone.join(', ')}.` : 'Everything was done. A nice day.',
+        dedupeKey: `daily:${parent.id}:${date}`, createdAt: at.toJSDate(), readAt: at < now.minus({ days: 1 }) ? at.plus({ hours: 1 }).toJSDate() : null,
       },
     });
   }

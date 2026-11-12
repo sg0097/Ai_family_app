@@ -317,11 +317,28 @@ async function applyFindings(tx: Tx, ctx: ApplyContext): Promise<{ acks: string[
         if (type === 'MEDICINE' || type === 'WALK') {
           await event(type, { valueText: f.done ? 'done' : 'not done', context: f.note }, occ?.id);
         }
-        if (type) acks.push(f.done ? ctx.t.ackDone : ctx.t.ackNotYet);
+        if (type && f.done && occ) {
+          const days = await streak(tx, occ.routineId);
+          acks.push(days >= STREAK_FROM ? ctx.t.ackStreak(days, ctx.childName) : ctx.t.ackDone);
+        } else if (type) acks.push(f.done ? ctx.t.ackDone : ctx.t.ackNotYet);
         else acks.push(ctx.t.noted);
         break;
       }
     }
   }
   return { acks, clarify, resolved };
+}
+
+/** Celebrate from this many days running; fewer is just "Shabash". */
+export const STREAK_FROM = 3;
+
+/** How many of this reminder's most recent days were all answered "done", counting today. Skipped days don't exist, so weekly checks count in weeks. */
+export async function streak(tx: Pick<Prisma.TransactionClient, 'routineOccurrence'>, routineId: string): Promise<number> {
+  const recent = await tx.routineOccurrence.findMany({ where: { routineId }, orderBy: { localDate: 'desc' }, take: 60, select: { status: true } });
+  let n = 0;
+  for (const o of recent) {
+    if (o.status !== 'DONE') break;
+    n++;
+  }
+  return n;
 }

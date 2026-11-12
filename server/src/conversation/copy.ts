@@ -58,6 +58,8 @@ interface Strings {
   ackFeelGood: string;
   ackFeelOther: (family: string) => string;
   ackDone: string;
+  /** Said when a reminder has been done several days running; tells them the family sees it. */
+  ackStreak: (days: number, family: string) => string;
   ackNotYet: string;
   apptTomorrow: (n: string, when: string, title: string, place: string) => string;
   apptToday: (n: string, when: string, title: string, place: string) => string;
@@ -113,6 +115,7 @@ const HINGLISH: Strings = {
   ackFeelGood: 'Sunke achha laga 😊',
   ackFeelOther: (f) => `Dhyan rakhiye ❤️ ${f} ko bhi dikh jayega.`,
   ackDone: 'Shabash! ❤️',
+  ackStreak: (n, f) => `Shabash! ${n} din lagatar 🌟${f ? ` ${f} ko bhi dikh jayega.` : ''}`,
   ackNotYet: 'Koi baat nahi, jab ho jaye tab bata dijiye ❤️',
   apptTomorrow: (n, when, title, place) => `${n}, kal ${when} ${title} ke paas jaana hai${place} 🗓️ Yaad dila rahi thi ❤️`,
   apptToday: (n, when, title, place) => `${n}, aaj ${when} ${title} ke paas jaana hai${place} 🗓️`,
@@ -165,6 +168,7 @@ const HINDI: Strings = {
   ackFeelGood: 'सुनकर अच्छा लगा 😊',
   ackFeelOther: (f) => `ध्यान रखिए ❤️ ${f} को भी दिख जाएगा।`,
   ackDone: 'शाबाश! ❤️',
+  ackStreak: (n, f) => `शाबाश! ${n} दिन लगातार 🌟${f ? ` ${f} को भी दिख जाएगा।` : ''}`,
   ackNotYet: 'कोई बात नहीं, जब हो जाए तब बता दीजिए ❤️',
   apptTomorrow: (n, when, title, place) => `${n}, कल ${when} ${title} के पास जाना है${place} 🗓️ याद दिला रही थी ❤️`,
   apptToday: (n, when, title, place) => `${n}, आज ${when} ${title} के पास जाना है${place} 🗓️`,
@@ -217,6 +221,7 @@ const ENGLISH: Strings = {
   ackFeelGood: 'So glad to hear that 😊',
   ackFeelOther: (f) => `Please take care ❤️ ${f} will see this too.`,
   ackDone: 'Well done! ❤️',
+  ackStreak: (n, f) => `Well done! ${n} days in a row 🌟${f ? ` ${f} will see it too.` : ''}`,
   ackNotYet: "No problem, let me know when it's done ❤️",
   apptTomorrow: (n, when, title, place) => `${n}, a reminder: tomorrow at ${when} you have ${title}${place} 🗓️`,
   apptToday: (n, when, title, place) => `${n}, today at ${when} you have ${title}${place} 🗓️`,

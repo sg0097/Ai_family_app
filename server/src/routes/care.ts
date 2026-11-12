@@ -168,13 +168,16 @@ export async function careRoutes(app: FastifyInstance) {
         frequency: z.enum(['DAILY', 'WEEKLY', 'INTERVAL', 'MONTHLY']).default('DAILY'),
         medicine: z.object({ name: text(60), dose: optional(60) }).nullish(),
         message: z.string().trim().max(300).nullish(),
+        parentId: z.string().nullish(),
       })
       .parse(req.body);
     const placeholder = { MEDICINE: 'dawa', BP: 'BP check', SUGAR: 'sugar test', WATER: 'paani', WALK: 'walk', WELLBEING: 'kaisa feel' }[b.type];
     const parent = { name: b.parentName, language: b.language } as ParentProfile;
     const routine = { type: b.type, name: b.name || placeholder, frequency: b.frequency, message: b.message || null, medicine: b.medicine ? ({ name: b.medicine.name, dose: b.medicine.dose } as Medicine) : null } as Routine & { medicine: Medicine | null };
     const me = await prisma.user.findUniqueOrThrow({ where: { id: req.user.sub }, select: { name: true } });
-    const { session } = reminder(parent, routine, 'preview', me.name.trim().split(/\s+/)[0]);
+    // Sign it the way the real reminder will be: the parent's own name for the child, if set.
+    const own = b.parentId ? await prisma.parentProfile.findFirst({ where: { id: b.parentId, ...accessibleBy(req.user.sub) }, select: { signAs: true } }) : null;
+    const { session } = reminder(parent, routine, 'preview', own?.signAs?.trim() || me.name.trim().split(/\s+/)[0]);
     return { text: session.text, buttons: session.buttons?.map((x) => x.title) ?? [] };
   });
 

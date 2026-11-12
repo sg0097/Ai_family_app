@@ -77,7 +77,8 @@ export async function sendReminder(occurrenceId: string, parent: ParentProfile, 
 }
 
 /** The child's first name that signs every reminder: whoever added the parent. */
-export async function signature(parent: Pick<ParentProfile, 'userId'>) {
+export async function signature(parent: Pick<ParentProfile, 'userId'> & { signAs?: string | null }) {
+  if (parent.signAs?.trim()) return parent.signAs.trim();
   const owner = await prisma.user.findUnique({ where: { id: parent.userId }, select: { name: true } });
   return owner?.name.trim().split(/\s+/)[0] ?? '';
 }

@@ -241,6 +241,7 @@ export interface ParentProfile {
   timezone: string;
   emergencyNumber: string;
   language: Language;
+  signAs: string | null;
   isOwner: boolean;
   ownerName: string;
   consentStatus: ConsentStatus;

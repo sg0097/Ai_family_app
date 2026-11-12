@@ -99,6 +99,8 @@ model ParentProfile {
   timezone        String              @default("Asia/Kolkata")
   emergencyNumber String              @default("112")
   language        Language            @default(HINGLISH) // for every WhatsApp message to them
+  // How reminders are signed, in the parent's own name for the child ("Pinku", "your Guddu"). Defaults to the child's first name.
+  signAs          String?
   consentStatus   ConsentStatus       @default(PENDING)
   consentAt       DateTime?
   lastInboundAt   DateTime? // drives WhatsApp's 24h session window

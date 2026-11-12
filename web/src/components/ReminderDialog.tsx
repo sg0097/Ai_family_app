@@ -61,6 +61,7 @@ export function ReminderDialog({ parentId, parentName, language, routine, start,
   const activeMeds = medicines.data?.filter((m) => m.active) ?? [];
   const linked = activeMeds.find((m) => m.id === f.medicineId) ?? null;
   const preview = useReminderPreview({
+    parentId,
     parentName,
     language,
     type: f.type,

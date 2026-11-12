@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useState } from 'react';
+import { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { Link, Navigate, NavLink, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
 import { api, getToken, setToken } from './api';
 import { NotificationBell } from './components/NotificationBell';
@@ -6,6 +6,7 @@ import { Avatar, Logo, Modal } from './components/ui';
 import { browserTimeZone } from './format';
 import { Icon } from './components/Icon';
 import { useScrollReveal } from './motion';
+import { LiquidTooltip, useLiquidIndicator } from './liquid';
 import { ForgotPage, InvitePage, ResetPage } from './pages/AccountPages';
 import { AuthPage } from './pages/AuthPage';
 import { FamilyPage } from './pages/FamilyPage';
@@ -85,6 +86,7 @@ export function App() {
   return (
     <SessionContext.Provider value={session}>
       {demo && <DemoBanner />}
+      <LiquidTooltip />
       <Routes>
         <Route path="/" element={<Landing />} />
         <Route path="/login" element={user ? <AfterAuth /> : <AuthPage mode="login" />} />
@@ -152,13 +154,7 @@ function AppShell({ children }: { children: React.ReactNode }) {
                 {p.alerts > 0 ? <span className="side-alert" title="Needs you">!</span> : p.attention > 0 ? <span className="side-dot" title="Something to check" /> : null}
               </NavLink>
               {on && (
-                <nav className="side-sub" aria-label={`${p.name}’s pages`}>
-                  {SECTIONS.map((s) => (
-                    <NavLink key={s.path} to={s.path ? `/app/p/${p.id}/${s.path}` : `/app/p/${p.id}`} end={s.path === ''} className={({ isActive }) => `side-link sub${isActive ? ' active' : ''}`}>
-                      <span className={`side-ic t-${s.tone}`}><Icon name={s.icon} size={15} /></span>{s.label}
-                    </NavLink>
-                  ))}
-                </nav>
+                <SideSub parentId={p.id} name={p.name} />
               )}
             </div>
           );
@@ -263,4 +259,22 @@ function AfterAuth() {
   const [params] = useSearchParams();
   const next = params.get('next');
   return <Navigate to={next && next.startsWith('/') && !next.startsWith('//') ? next : '/app'} replace />;
+}
+
+/** A parent's pages in the sidebar; the highlight flows between them. */
+function SideSub({ parentId, name }: { parentId: string; name: string }) {
+  const nav = useRef<HTMLElement>(null);
+  const ind = useRef<HTMLSpanElement>(null);
+  const { pathname } = useLocation();
+  useLiquidIndicator(nav, ind, 'a.active', pathname, 'y');
+  return (
+    <nav className="side-sub" aria-label={`${name}’s pages`} ref={nav}>
+      <span ref={ind} className="side-indicator" aria-hidden />
+      {SECTIONS.map((s) => (
+        <NavLink key={s.path} to={s.path ? `/app/p/${parentId}/${s.path}` : `/app/p/${parentId}`} end={s.path === ''} className={({ isActive }) => `side-link sub${isActive ? ' active' : ''}`}>
+          <span className={`side-ic t-${s.tone}`}><Icon name={s.icon} size={15} /></span>{s.label}
+        </NavLink>
+      ))}
+    </nav>
+  );
 }
