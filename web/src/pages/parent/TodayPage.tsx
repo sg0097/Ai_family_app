@@ -4,14 +4,14 @@ import { api } from '../../api';
 import { RecentCheckIns } from '../../components/CheckIn';
 import { ParentVoices } from '../../components/ParentVoices';
 import { Ask } from '../../components/Ask';
-import { Num } from '../../components/Num';
 import { Icon, RoutineIcon } from '../../components/Icon';
 import { ReminderDialog, blankReminder, missingSuggestions } from '../../components/ReminderDialog';
 import { describeFrequency } from '../../components/RoutineForm';
 import { PlanNote, Skeleton, Toast } from '../../components/ui';
 import { DayStrip } from '../../components/today/DayStrip';
 import { DayTiles } from '../../components/today/DayTiles';
-import { DayTimeline } from '../../components/today/DayTimeline';
+import { DayHero } from '../../components/today/DayHero';
+import { WhatToDo } from '../../components/today/WhatToDo';
 import { Insights, Kpis } from '../../components/today/Insights';
 import { RoutineSheet } from '../../components/today/RoutineSheet';
 import { SayHi } from '../../components/today/SayHi';
@@ -102,8 +102,12 @@ export function TodayPage() {
 
   return (
     <div className="dash today">
-      <StatusCard status={status} phone={p.phone} name={p.name} alertId={today.alerts[0]?.id} onAck={reload}
+      <DayHero status={status} items={itemsFromToday(today)} parentId={id} name={p.name} phone={p.phone} timeZone={p.timezone}
+        alertId={today.alerts[0]?.id} onAck={reload} onOpen={(i) => { setSelected(today.date); setOpen(i); }}
         sayHi={consented ? <SayHi parentId={id} parentName={p.name} onSent={() => setSentCheckIns((n) => n + 1)} /> : undefined} />
+
+      {consented && <WhatToDo parentId={id} name={p.name} phone={p.phone} notify={show}
+        onAdd={(type, time) => setDialog({ start: { ...blankReminder(type), timeOfDay: time, name: type === 'WATER' ? 'dopahar ka paani' : '' } })} />}
 
       {hasReminders && <Kpis parentId={id} today={today} />}
 
@@ -128,7 +132,6 @@ export function TodayPage() {
             </div>
           </div>
 
-          {items.length > 0 && <DayTimeline items={items} isToday={isToday} timeZone={p.timezone} hovered={hovered} onHover={setHovered} onOpen={setOpen} />}
           <div key={selected} className="day-swap">
             <DayTiles items={items} timeZone={p.timezone} hovered={hovered} onHover={setHovered} onOpen={setOpen} justDone={justDone} canRemind={consented && isToday} onRemind={setOpen} />
           </div>
@@ -202,32 +205,6 @@ export function TodayPage() {
       )}
       <Toast message={toast} />
     </div>
-  );
-}
-
-/** The plain-words answer to "how is she today?", with the two things you might do about it. */
-function StatusCard({ status, phone, name, alertId, onAck, sayHi, progress }: { status: ReturnType<typeof dayStatus>; phone: string; name: string; alertId?: string; onAck: () => void; sayHi?: React.ReactNode; progress?: { done: number; total: number } }) {
-  const urgent = status.tone === 'help' || status.tone === 'needs';
-  return (
-    <section className={`greet ${status.tone}`} aria-live="polite">
-      {progress && progress.total > 0 && (
-        <div className="greet-ring" style={{ '--p': progress.done / progress.total } as React.CSSProperties} aria-label={`${progress.done} of ${progress.total} done today`}>
-          <span><b><Num value={progress.done} /></b><i>of {progress.total}</i></span>
-        </div>
-      )}
-      <div style={{ minWidth: 0, flex: 1 }}>
-        <h1>{status.title}</h1>
-        <p className="greet-detail">{status.detail}</p>
-        {status.needs.length > 0 && <ul className="greet-needs">{status.needs.map((n) => <li key={n}><i className="dot a" /> {n}</li>)}</ul>}
-      </div>
-      <div className="status-actions">
-        {status.tone === 'help' && alertId && (
-          <button className="btn ghost" onClick={() => api(`/alerts/${alertId}/ack`, { method: 'POST' }).then(onAck)}>I’ve called</button>
-        )}
-        {status.tone !== 'help' && sayHi}
-        <a className={`btn${urgent || !sayHi ? '' : ' ghost'}`} href={`tel:+${phone}`}><Icon name="phone" size={15} /> Call {name}</a>
-      </div>
-    </section>
   );
 }
 

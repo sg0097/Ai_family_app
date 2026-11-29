@@ -52,6 +52,8 @@ The parent page answers one question first: **is she okay today, and do I need t
 
 The status wording lives in one place (`web/src/status.ts`) so the family page and the parent page always agree.
 
+**What to do** (`insights/suggest.ts`, Today). Up to four next steps for the child, each with one button, from fixed rules over what the parent said this week: call when they said "not good" or went quiet; tell the doctor about a pain mentioned on 2+ days (or ask about it if no visit is booked); order tablets running out; ask for a reading not sent in a while (Remind now); try another time for a reminder that keeps getting no reply; add your voice to a medicine often answered "not yet"; take the report to a visit in the next 3 days; listen to new voice notes; a birthday coming up; a midday water reminder when water is below the family's own goal. Things the family can do, never medical advice and never a judgement of a reading. Hidden suggestions are remembered in the browser.
+
 **Weekly report** (`insights/report.ts`). Built only from the records, with no AI, so nothing is invented. Readings are listed, never judged. Mid-week it compares with the *same days* of last week, so a Wednesday never reads as "fewer than last week". Every Sunday from 7 PM (parent's time), the child gets "Mummy's weekly report is ready" (bell + WhatsApp).
 
 **Schedules.** Each routine runs every day, on chosen weekdays (e.g. a Sunday sugar test), every N days, or monthly (`routines/schedule.ts`). Weekly and monthly checks are only expected, flagged or asked about on their days.

@@ -22,11 +22,11 @@ export function ParentVoices({ parentId, parentName, timeZone }: { parentId: str
   if (!data) return null;
   if (!notes.length) {
     return (
-      <p className="tiny voice-hint"><Icon name="mic" size={13} /> When {parentName} sends a voice note on WhatsApp, you’ll hear it here.</p>
+      <p id="voices" className="tiny voice-hint"><Icon name="mic" size={13} /> When {parentName} sends a voice note on WhatsApp, you’ll hear it here.</p>
     );
   }
   return (
-    <div className="pv">
+    <div className="pv" id="voices">
       <div className="pv-head">
         <span className="h-ic t-violet"><Icon name="mic" size={14} /></span>
         <b>{parentName}’s voice</b>

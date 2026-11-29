@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { consentRequest, strings } from '../conversation/copy.js';
 import { askAboutParent } from '../insights/ask.js';
 import { todayView } from '../insights/index.js';
+import { suggestions } from '../insights/suggest.js';
 import { weeklyReport } from '../insights/report.js';
 import { weekSchedule } from '../insights/schedule.js';
 import { trends } from '../insights/trends.js';
@@ -179,6 +180,11 @@ export async function parentRoutes(app: FastifyInstance) {
     const parent = await ownParent(req, req.params.id);
     await enqueueOutbound({ parentId: parent.id, toPhone: parent.phone, ...consentRequest(parent, parent.user.name) });
     return { ok: true };
+  });
+
+  app.get<{ Params: { id: string } }>('/parents/:id/suggestions', async (req) => {
+    await ownParent(req, req.params.id);
+    return suggestions(req.params.id);
   });
 
   app.get<{ Params: { id: string } }>('/parents/:id/today', async (req) => {

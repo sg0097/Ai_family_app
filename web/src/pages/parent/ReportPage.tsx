@@ -97,7 +97,7 @@ export function ReportPage() {
         <section className="card">
           <div className="spread" style={{ marginBottom: 8 }}><h2>Water</h2>{r.water.goal && <span className="tiny">Goal {r.water.goal} glasses</span>}</div>
           {r.water.byDay.some((d) => d.glasses != null)
-            ? <ColumnChart data={r.water.byDay.map((d) => ({ date: d.date, value: d.glasses }))} color="var(--indigo)" unit="glasses" target={r.water.goal} height={170} />
+            ? <ColumnChart data={r.water.byDay.map((d) => ({ date: d.date, value: d.glasses }))} color="var(--series-1)" unit="glasses" target={r.water.goal} height={170} />
             : <p className="muted">Not reported this week.</p>}
         </section>
         <section className="card">

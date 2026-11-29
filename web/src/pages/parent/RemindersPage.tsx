@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { api } from '../../api';
 import { Icon, RoutineIcon } from '../../components/Icon';
-import { DayTimeline } from '../../components/today/DayTimeline';
-import { LOOK, type DayItem } from '../../components/today/model';
+import { LOOK } from '../../components/today/model';
 import { ReminderDialog, blankReminder, missingSuggestions } from '../../components/ReminderDialog';
 import { describeFrequency } from '../../components/RoutineForm';
 import { Skeleton, Switch, Toast } from '../../components/ui';
-import { ROUTINE_LABEL, fmtTime } from '../../format';
+import { fmtTime } from '../../format';
 import { useApi, useToast } from '../../hooks';
 import type { Routine, RoutineInput } from '../../types';
 import { useParent } from './ParentDashboard';
@@ -14,9 +13,9 @@ import { useParent } from './ParentDashboard';
 export function careSummary(r: Routine, name: string): string {
   const hrs = (m: number) => (m >= 60 ? `${m / 60} hr${m > 60 ? 's' : ''}` : `${m} min`);
   const parts: string[] = [];
-  if (r.followUpMinutes) parts.push(`reminds ${name} again after ${hrs(r.followUpMinutes)}`);
-  if (r.alertAfterMinutes) parts.push(`tells you after ${hrs(r.alertAfterMinutes)}`);
-  return parts.length ? parts.join(' · ') : 'No follow-up';
+  if (r.followUpMinutes) parts.push(`asks ${name} again after ${hrs(r.followUpMinutes)}`);
+  if (r.alertAfterMinutes) parts.push(`tells you if no reply in ${hrs(r.alertAfterMinutes)}`);
+  return parts.length ? parts.join(', ') : 'no follow-up';
 }
 
 export function RemindersPage() {
@@ -25,7 +24,6 @@ export function RemindersPage() {
   const { data, reload } = useApi<Routine[]>(`/parents/${id}/routines`);
   const { toast, show } = useToast();
   const [dialog, setDialog] = useState<{ routine?: Routine; start?: RoutineInput } | null>(null);
-  const [hovered, setHovered] = useState<string | null>(null);
 
   const refresh = () => {
     reload();
@@ -51,26 +49,18 @@ export function RemindersPage() {
     { key: 'evening', label: 'Evening & night', hint: 'after 5 PM', icon: 'moon' as const, tone: 'violet', test: (h: number) => h >= 17 },
   ];
   const hour = (r: Routine) => Number(r.timeOfDay.slice(0, 2));
-  const counts = (Object.keys(LOOK) as Routine['type'][]).map((t) => ({ t, n: data.filter((r) => r.active && r.type === t).length })).filter((c) => c.n);
-  const planned: DayItem[] = sorted.filter((r) => r.active).map((r) => ({
-    routineId: r.id, name: r.name, type: r.type, time: r.timeOfDay, status: 'planned', sentAt: null, followUpAt: null, respondedAt: null, childAlertedAt: null, note: null, latest: null,
-  }));
 
   const row = (r: Routine, n: number) => {
     const look = LOOK[r.type];
     return (
-      <li key={r.id} className={`rem2 t-${look.tone}${r.active ? '' : ' paused'}${hovered === r.id ? ' hot' : ''}`} style={{ '--n': n } as React.CSSProperties}
-        onMouseEnter={() => setHovered(r.id)} onMouseLeave={() => setHovered(null)}>
+      <li key={r.id} className={`rem2 t-${look.tone}${r.active ? '' : ' paused'}`} style={{ '--n': n } as React.CSSProperties}>
         <button className="rem2-main" onClick={() => setDialog({ routine: r })} aria-label={`Change ${r.name}`}>
           <span className={`ichip c-${look.tone}`} aria-hidden><Icon name={look.icon} stroke={2.4} /></span>
           <span className="rem2-time">{fmtTime(r.timeOfDay)}</span>
           <span className="rem2-body">
             <b>{r.name.charAt(0).toUpperCase() + r.name.slice(1)}</b>
-            <span className="rem2-chips">
-              <span>{describeFrequency(r)}</span>
-              {r.target ? <span>Goal {r.target} glasses</span> : null}
-              <span><Icon name="bell" size={11} /> {careSummary(r, name)}</span>
-              {r.voiceClipId && <span className="voice"><Icon name="mic" size={11} /> Your voice</span>}
+            <span className="rem2-line">
+              {[describeFrequency(r), r.target ? `goal ${r.target} glasses` : null, careSummary(r, name), r.voiceClipId ? '🎤 your voice' : null].filter(Boolean).join(' · ')}
             </span>
           </span>
           <span className="rem2-edit">{r.active ? 'Change' : 'Paused'} <Icon name="right" size={14} /></span>
@@ -90,20 +80,6 @@ export function RemindersPage() {
           </div>
           <button className="btn" onClick={() => setDialog({ start: blankReminder('MEDICINE') })}><Icon name="plus" size={16} /> Add reminder</button>
         </div>
-        {counts.length > 0 && (
-          <div className="rem-counts">
-            {counts.map((c) => (
-              <span key={c.t} className={`rem-count t-${LOOK[c.t].tone}`}>
-                <span className={`ichip c-${LOOK[c.t].tone}`} aria-hidden><Icon name={LOOK[c.t].icon} stroke={2.4} /></span>
-                <b>{c.n}</b> {ROUTINE_LABEL[c.t].toLowerCase()}
-              </span>
-            ))}
-          </div>
-        )}
-        {planned.length > 0 && (
-          <DayTimeline items={planned} isToday timeZone={today.parent.timezone} hovered={hovered} onHover={setHovered}
-            onOpen={(i) => { const r = data.find((x) => x.id === i.routineId); if (r) setDialog({ routine: r }); }} />
-        )}
       </section>
 
       {data.length === 0 ? (
@@ -116,9 +92,8 @@ export function RemindersPage() {
             return (
               <section key={part.key} className={`card rem-part t-${part.tone}`}>
                 <div className="rem-part-head">
-                  <span className="rem-part-ic"><Icon name={part.icon} size={18} /></span>
                   <h3>{part.label}</h3>
-                  <span className="tiny">{part.hint} · {rows.length}</span>
+                  <span className="tiny">{part.hint}</span>
                 </div>
                 <ul className="rem2-list">{rows.map(row)}</ul>
               </section>

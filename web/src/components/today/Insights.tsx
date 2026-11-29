@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { ChartCard, ColumnChart, Heatmap, LineChart } from '../charts';
 import { Icon, RoutineIcon, type IconName } from '../Icon';
-import { Num } from '../Num';
 import { PlanNote, Skeleton } from '../ui';
 import { fmtDate } from '../../format';
 import { useApi } from '../../hooks';
@@ -16,46 +15,111 @@ const FEEL = [
   { key: 'low', label: 'Not good', color: 'var(--heat-low)' },
 ] as const;
 
-/** Four headline numbers for the week, each with how it compares. */
+type Mark = 'good' | 'mid' | 'bad' | 'none';
+
+/**
+ * Her week in plain words: one line per part of her health, each with the last seven days as
+ * dots. Readings are shown as she sent them, never judged. Colour only means "needs a look".
+ */
 export function Kpis({ parentId, today }: { parentId: string; today: Today }) {
   const { data: t } = useApi<Trends>(`/parents/${parentId}/trends?days=7`, 60_000);
-  const list = today.routines.filter((r) => r.status !== 'not_today');
-  const done = list.filter((r) => r.status === 'done').length;
-  const med = t?.stats.medicine;
-  const prev = t?.stats.medicinePrev;
-  const pct = med && med.closed ? Math.round((med.done / med.closed) * 100) : null;
-  const prevPct = prev && prev.closed ? Math.round((prev.done / prev.closed) * 100) : null;
-  const bp = today.latestReadings.bp;
-  const cards: { icon: IconName; tone: string; label: string; value: React.ReactNode; foot: React.ReactNode; bar?: number; to: string }[] = [
-    { icon: 'check', tone: 'green', label: 'Today', value: <><Num value={done} /><small>/{list.length}</small></>, foot: list.length - done > 0 ? `${list.length - done} still to come or waiting` : 'All done for today', bar: list.length ? done / list.length : 0, to: '#today-tiles' },
-    {
-      icon: 'pill', tone: 'pink', label: 'Medicine this week',
-      value: pct == null ? '—' : <><Num value={pct} /><small>%</small></>,
-      foot: pct == null ? 'No medicine replies yet' : prevPct == null ? `${med!.done} of ${med!.closed} confirmed` : <Delta now={pct} before={prevPct} unit=" pts" />,
-      bar: pct == null ? undefined : pct / 100, to: 'care',
-    },
-    { icon: 'heart', tone: 'violet', label: 'Latest BP', value: bp ? bp.value : '—', foot: bp ? `${t?.stats.bpReadings ?? 0} readings this week` : 'Not sent yet', to: 'history' },
-    { icon: 'message', tone: 'blue', label: 'Heard from her', value: t ? <><Num value={t.stats.daysHeardFrom} /><small>/7 days</small></> : '—', foot: t && t.stats.streak > 1 ? `${t.stats.streak}-day reply streak` : 'Days she replied this week', bar: t ? t.stats.daysHeardFrom / 7 : undefined, to: 'history?view=messages' },
-  ];
-  return (
-    <div className="kpis">
-      {cards.map((c) => (
-        <Link key={c.label} to={c.to.startsWith('#') ? '' : c.to} onClick={c.to.startsWith('#') ? (e) => { e.preventDefault(); document.querySelector(c.to)?.scrollIntoView({ behavior: 'smooth', block: 'start' }); } : undefined} className={`kpi t-${c.tone}`}>
-          <div className="kpi-top"><span className={`ichip c-${c.tone}`} aria-hidden><Icon name={c.icon} stroke={2.4} /></span><span>{c.label}</span></div>
-          <div className="kpi-val">{c.value}</div>
-          {c.bar != null && <div className="kpi-bar" aria-hidden><span style={{ width: `${Math.round(c.bar * 100)}%` }} /></div>}
-          <div className="kpi-foot">{c.foot}<Icon name="arrow" size={14} /></div>
-        </Link>
-      ))}
-    </div>
-  );
-}
+  const name = today.parent.name;
+  const tz = today.parent.timezone;
+  if (!t) return <Skeleton h={250} />;
+  const short = (iso: string) => fmtDate(iso, { weekday: 'short' }, tz);
 
-/** Change against last week, said in words; no green/red judgement of health, just up or down. */
-function Delta({ now, before, unit }: { now: number; before: number; unit: string }) {
-  const d = now - before;
-  if (d === 0) return <span>Same as last week</span>;
-  return <span><b className={d > 0 ? 'up' : 'down'}>{d > 0 ? '▲' : '▼'} {Math.abs(d)}{unit}</b> vs last week</span>;
+  // Medicine: per day, all confirmed = good, any "not yet" = bad, otherwise unknown.
+  const medRows = t.adherence.filter((r) => r.type === 'MEDICINE');
+  const medDots: Mark[] = t.dates.map((d) => {
+    const st = medRows.map((r) => r.days.find((x) => x.date === d)?.status).filter((x) => x && x !== 'none' && x !== 'upcoming');
+    if (!st.length) return 'none';
+    if (st.every((x) => x === 'done')) return 'good';
+    return st.some((x) => x === 'not_done') ? 'bad' : 'mid';
+  });
+  const med = t.stats.medicine;
+  const prev = t.stats.medicinePrev;
+  const missed = medRows.reduce((n, r) => n + r.days.filter((d) => d.status === 'not_done').length, 0);
+
+  const bp = t.bp;
+  const range = (xs: number[]) => (xs.length ? (Math.min(...xs) === Math.max(...xs) ? `${xs[0]}` : `${Math.min(...xs)}–${Math.max(...xs)}`) : '');
+  const sugar = t.sugar;
+  const feelDots: Mark[] = t.wellbeing.map((w) => (w.level === 'good' ? 'good' : w.level === 'okay' ? 'mid' : w.level === 'low' ? 'bad' : 'none'));
+  const lows = t.wellbeing.filter((w) => w.level === 'low').length;
+  const goods = t.wellbeing.filter((w) => w.level === 'good').length;
+  const okays = t.wellbeing.filter((w) => w.level === 'okay').length;
+  const heardDots: Mark[] = t.dates.map((d) => {
+    const any = t.adherence.some((r) => r.days.find((x) => x.date === d && (x.status === 'done' || x.status === 'not_done'))) || t.bp.some((b) => b.date === d) || t.wellbeing.some((w) => w.date === d && w.level);
+    return any ? 'good' : 'none';
+  });
+
+  const rows: { icon: IconName; label: string; value: string; detail: string; dots?: Mark[]; flag?: boolean; to: string }[] = [];
+  if (med) rows.push({
+    icon: 'pill', label: 'Medicine', to: 'care',
+    value: `${med.done} of ${med.closed} doses`,
+    detail: missed ? `Said “not yet” ${missed} time${missed === 1 ? '' : 's'}` : prev && prev.closed ? (Math.round((med.done / med.closed) * 100) >= Math.round((prev.done / prev.closed) * 100) ? 'As good as last week or better' : 'A little less than last week') : 'Confirmed on WhatsApp',
+    dots: medDots, flag: missed > 0,
+  });
+  rows.push({
+    icon: 'heart', label: 'Blood pressure', to: 'history',
+    value: bp.length ? `${bp[bp.length - 1].systolic}/${bp[bp.length - 1].diastolic}` : 'No reading',
+    detail: bp.length ? `${short(bp[bp.length - 1].at)}${bp.length > 1 ? ` · ${bp.length} readings, ${range(bp.map((b) => b.systolic))} / ${range(bp.map((b) => b.diastolic))}` : ''}` : 'None sent this week',
+  });
+  if (sugar.length || t.adherence.some((r) => r.type === 'SUGAR')) rows.push({
+    icon: 'drop', label: 'Blood sugar', to: 'history',
+    value: sugar.length ? `${sugar[sugar.length - 1].value} mg/dL` : 'No reading',
+    detail: sugar.length ? `${short(sugar[sugar.length - 1].at)}${sugar[sugar.length - 1].context ? `, ${sugar[sugar.length - 1].context}` : ''}${sugar.length > 1 ? ` · ${sugar.length} readings` : ''}` : 'None sent this week',
+  });
+  if (t.stats.waterDays || t.waterTarget) rows.push({
+    icon: 'glass', label: 'Water', to: 'history',
+    value: t.stats.waterAvg != null ? `${t.stats.waterAvg} glasses a day` : 'Not reported',
+    detail: t.waterTarget ? `Goal ${t.waterTarget} · told us on ${t.stats.waterDays} of 7 days` : `Told us on ${t.stats.waterDays} of 7 days`,
+  });
+  if (t.wellbeing.some((w) => w.level)) rows.push({
+    icon: 'smile', label: 'How she felt', to: 'history',
+    value: lows ? `Not good on ${lows} day${lows === 1 ? '' : 's'}` : goods >= okays ? 'Mostly good' : 'Mostly okay',
+    detail: [goods && `good ${goods}`, okays && `okay ${okays}`, lows && `not good ${lows}`].filter(Boolean).join(' · '),
+    dots: feelDots, flag: lows > 0,
+  });
+  rows.push({
+    icon: 'bandage', label: 'Said about her body', to: 'history',
+    value: t.symptoms.length ? t.symptoms.slice(0, 2).map((x) => x.name).join(', ') : 'Nothing',
+    detail: t.symptoms.length ? t.symptoms.slice(0, 2).map((x) => `${x.name}: ${x.days.map(short).join(', ')}`).join(' · ') : `${name} didn’t mention any pain or problem`,
+    flag: t.symptoms.length > 0,
+  });
+  rows.push({
+    icon: 'message', label: 'Heard from her', to: 'history?view=messages',
+    value: `${t.stats.daysHeardFrom} of 7 days`,
+    detail: t.stats.streak > 1 ? `Replied ${t.stats.streak} days in a row` : 'Days she replied',
+    dots: heardDots,
+  });
+
+  return (
+    <section className="card hweek">
+      <div className="hweek-head">
+        <h2>{name}’s health this week</h2>
+        <span className="tiny">Last 7 days · as {name} sent it on WhatsApp</span>
+      </div>
+      <ul className="hweek-list">
+        {rows.map((r) => (
+          <li key={r.label}>
+            <Link to={r.to} className={`hw-row${r.flag ? ' flag' : ''}`}>
+              <span className="hw-ic" aria-hidden><Icon name={r.icon} size={16} /></span>
+              <span className="hw-label">{r.label}</span>
+              <span className="hw-main">
+                <b>{r.value}</b>
+                <span className="tiny">{r.detail}</span>
+              </span>
+              {r.dots ? (
+                <span className="hw-dots" role="img" aria-label={`Last 7 days: ${r.dots.join(', ')}`}>
+                  {r.dots.map((m, i) => <i key={i} className={m} title={`${short(t.dates[i])}`} />)}
+                </span>
+              ) : <span />}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
 }
 
 /** The charts: one range control for all of them, each with hover and a table view. */
