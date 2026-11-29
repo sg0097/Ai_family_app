@@ -15,13 +15,13 @@ const pickMime = () => (typeof MediaRecorder === 'undefined' ? null : MIME_PREFE
 const fmtSecs = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
 /** Audio needs the sign-in header, so it's fetched as a blob instead of pointing <audio> at the URL. */
-function useClipUrl(id: string | null) {
+function useClipUrl(path: string | null) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
-    if (!id) return;
+    if (!path) return;
     let made: string | null = null;
     let live = true;
-    fetch(`/api/voice/${id}/audio`, { headers: { Authorization: `Bearer ${getToken()}` } })
+    fetch(`/api${path}`, { headers: { Authorization: `Bearer ${getToken()}` } })
       .then((r) => (r.ok ? r.blob() : null))
       .then((b) => {
         if (b && live) setUrl((made = URL.createObjectURL(b)));
@@ -30,14 +30,14 @@ function useClipUrl(id: string | null) {
       live = false;
       if (made) URL.revokeObjectURL(made);
     };
-  }, [id]);
+  }, [path]);
   return url;
 }
 
 /** A small round play button with a progress ring, WhatsApp-voice-note style. */
-export function VoicePlay({ id, seconds, label }: { id: string; seconds: number; label: string }) {
+export function VoicePlay({ id, src, seconds, label, onPlay }: { id?: string; src?: string; seconds: number; label: string; onPlay?: () => void }) {
   const [load, setLoad] = useState(false);
-  const url = useClipUrl(load ? id : null);
+  const url = useClipUrl(load ? src ?? `/voice/${id}/audio` : null);
   const audio = useRef<HTMLAudioElement>(null);
   const [playing, setPlaying] = useState(false);
   const [t, setT] = useState(0);
@@ -60,111 +60,137 @@ export function VoicePlay({ id, seconds, label }: { id: string; seconds: number;
       </button>
       <span className="vp-track" aria-hidden><span style={{ width: `${p * 100}%` }} /></span>
       <span className="tiny num">{playing || t ? fmtSecs(t) : seconds ? fmtSecs(seconds) : 'Voice note'}</span>
-      {url && <audio ref={audio} src={url} onPlay={() => setPlaying(true)} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setT(0); }} onTimeUpdate={(e) => setT(e.currentTarget.currentTime)} />}
+      {url && <audio ref={audio} src={url} onPlay={() => { setPlaying(true); onPlay?.(); }} onPause={() => setPlaying(false)} onEnded={() => { setPlaying(false); setT(0); }} onTimeUpdate={(e) => setT(e.currentTarget.currentTime)} />}
     </span>
   );
 }
 
-/** Record → listen back → name it → save. */
-export function VoiceRecorder({ parentId, parentName, onSaved }: { parentId: string; parentName: string; onSaved: () => void }) {
-  const [state, setState] = useState<'idle' | 'recording' | 'review' | 'saving'>('idle');
+const toBase64 = (blob: Blob) =>
+  new Promise<string>((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result).split(',')[1]);
+    fr.onerror = reject;
+    fr.readAsDataURL(blob);
+  });
+
+/** The microphone, as a small state machine: idle → recording → a finished clip. */
+export function useRecorder(onDone: (clip: { blob: Blob; seconds: number; base64: () => Promise<string> }) => void) {
+  const [recording, setRecording] = useState(false);
   const [secs, setSecs] = useState(0);
-  const [blob, setBlob] = useState<Blob | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [label, setLabel] = useState('');
-  const [error, setError] = useState<{ text: string; plan?: boolean } | null>(null);
+  const [error, setError] = useState('');
   const rec = useRef<MediaRecorder | null>(null);
   const timer = useRef<number>();
+  const done = useRef(onDone);
+  done.current = onDone;
   const mime = pickMime();
 
   useEffect(() => () => { window.clearInterval(timer.current); rec.current?.stream.getTracks().forEach((t) => t.stop()); }, []);
-  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+
+  const stop = () => {
+    window.clearInterval(timer.current);
+    if (rec.current?.state === 'recording') rec.current.stop();
+  };
 
   async function start() {
-    setError(null);
+    setError('');
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const r = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
       const chunks: Blob[] = [];
+      const began = Date.now();
       r.ondataavailable = (e) => e.data.size && chunks.push(e.data);
       r.onstop = () => {
         stream.getTracks().forEach((t) => t.stop());
-        const b = new Blob(chunks, { type: r.mimeType || mime || 'audio/webm' });
-        setBlob(b);
-        setPreview(URL.createObjectURL(b));
-        setState('review');
+        setRecording(false);
+        const blob = new Blob(chunks, { type: r.mimeType || mime || 'audio/webm' });
+        const seconds = Math.max(1, Math.min(MAX_SECONDS, Math.round((Date.now() - began) / 1000)));
+        if (blob.size) done.current({ blob, seconds, base64: () => toBase64(blob) });
       };
       rec.current = r;
       r.start();
       setSecs(0);
-      setState('recording');
-      const began = Date.now();
+      setRecording(true);
       timer.current = window.setInterval(() => {
         const s = Math.floor((Date.now() - began) / 1000);
         setSecs(s);
         if (s >= MAX_SECONDS) stop();
       }, 250);
     } catch {
-      setError({ text: 'Microphone access is needed to record. Allow it in the browser’s address bar and try again.' });
+      setError('Microphone access is needed to record. Allow it in the browser’s address bar and try again.');
     }
   }
+  return { supported: mime !== null, recording, secs, error, start, stop };
+}
 
-  function stop() {
-    window.clearInterval(timer.current);
-    if (rec.current?.state === 'recording') rec.current.stop();
-  }
+/** Live recording: pulse, time, a moving wave, and stop. */
+function RecLive({ secs, onStop }: { secs: number; onStop: () => void }) {
+  return (
+    <div className="rec-live">
+      <span className="rec-pulse" aria-hidden />
+      <span className="num"><b>{fmtSecs(secs)}</b> <span className="tiny">/ 1:00</span></span>
+      <span className="rec-wave" aria-hidden>{Array.from({ length: 18 }, (_, i) => <i key={i} style={{ animationDelay: `${(i % 6) * 90}ms` }} />)}</span>
+      <button type="button" className="btn sm" onClick={onStop}><Icon name="stop" size={12} /> Stop</button>
+    </div>
+  );
+}
+
+/**
+ * Record → listen back → save to the library, or (reply) send straight to the parent's WhatsApp.
+ */
+export function VoiceRecorder({ parentId, parentName, onSaved, reply }: { parentId: string; parentName: string; onSaved: () => void; reply?: { noteId: string | null } }) {
+  const [clip, setClip] = useState<{ blob: Blob; seconds: number; base64: () => Promise<string> } | null>(null);
+  const [preview, setPreview] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [label, setLabel] = useState('');
+  const [error, setError] = useState<{ text: string; plan?: boolean } | null>(null);
+  const mic = useRecorder((c) => { setClip(c); setPreview(URL.createObjectURL(c.blob)); });
+
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
   async function save() {
-    if (!blob) return;
-    setState('saving');
+    if (!clip) return;
+    setSaving(true);
     setError(null);
     try {
-      const data = await new Promise<string>((resolve, reject) => {
-        const fr = new FileReader();
-        fr.onload = () => resolve(String(fr.result).split(',')[1]);
-        fr.onerror = reject;
-        fr.readAsDataURL(blob);
-      });
-      await api(`/parents/${parentId}/voice`, { body: { label: label.trim() || `For ${parentName}`, mime: blob.type, seconds: Math.max(1, secs), data } });
-      setBlob(null);
+      const data = await clip.base64();
+      const body = { mime: clip.blob.type, seconds: clip.seconds, data };
+      if (reply) await api(`/parents/${parentId}/voice-reply`, { body: { ...body, noteId: reply.noteId } });
+      else await api(`/parents/${parentId}/voice`, { body: { ...body, label: label.trim() || `For ${parentName}` } });
+      setClip(null);
       setLabel('');
-      setState('idle');
       onSaved();
     } catch (e) {
       setError({ text: (e as Error).message, plan: e instanceof ApiError && e.status === 402 });
-      setState('review');
+    } finally {
+      setSaving(false);
     }
   }
 
-  if (mime === null) return <p className="tiny">This browser can’t record audio. Try Chrome or Safari.</p>;
+  if (!mic.supported) return <p className="tiny">This browser can’t record audio. Try Chrome or Safari.</p>;
+  const state = mic.recording ? 'recording' : clip ? 'review' : 'idle';
 
   return (
-    <div className={`recorder ${state}`}>
+    <div className={`recorder ${state}${reply ? ' reply' : ''}`}>
       {state === 'idle' && (
-        <button type="button" className="rec-btn" onClick={start}>
+        <button type="button" className="rec-btn" onClick={mic.start}>
           <span className="rec-dot"><Icon name="mic" size={18} /></span>
-          <span><b>Record a voice note</b><span className="tiny" style={{ display: 'block' }}>Up to a minute. “{parentName}, dawai le lo, main yaad kar raha hoon.”</span></span>
+          {reply
+            ? <span><b>Reply in your voice</b><span className="tiny" style={{ display: 'block' }}>It reaches {parentName} on WhatsApp as a voice note.</span></span>
+            : <span><b>Record a voice note</b><span className="tiny" style={{ display: 'block' }}>Up to a minute. “{parentName}, dawai le lo, main yaad kar raha hoon.”</span></span>}
         </button>
       )}
-      {state === 'recording' && (
-        <div className="rec-live">
-          <span className="rec-pulse" aria-hidden />
-          <span className="num"><b>{fmtSecs(secs)}</b> <span className="tiny">/ 1:00</span></span>
-          <span className="rec-wave" aria-hidden>{Array.from({ length: 18 }, (_, i) => <i key={i} style={{ animationDelay: `${(i % 6) * 90}ms` }} />)}</span>
-          <button type="button" className="btn sm" onClick={stop}><Icon name="stop" size={12} /> Stop</button>
-        </div>
-      )}
-      {(state === 'review' || state === 'saving') && preview && (
+      {state === 'recording' && <RecLive secs={mic.secs} onStop={mic.stop} />}
+      {state === 'review' && preview && (
         <div className="rec-review">
           <audio src={preview} controls />
-          <input className="input" placeholder={`Name it, e.g. “Good morning, ${parentName}”`} value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} />
+          {!reply && <input className="input" placeholder={`Name it, e.g. “Good morning, ${parentName}”`} value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} />}
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn quiet sm" onClick={() => { setBlob(null); setState('idle'); }}>Discard</button>
-            <button type="button" className="btn sm" disabled={state === 'saving'} onClick={save}>{state === 'saving' ? 'Saving…' : 'Save'}</button>
+            <button type="button" className="btn quiet sm" onClick={() => setClip(null)}>{reply ? 'Record again' : 'Discard'}</button>
+            <button type="button" className="btn sm" disabled={saving} onClick={save}>{saving ? (reply ? 'Sending…' : 'Saving…') : reply ? `Send to ${parentName}` : 'Save'}</button>
           </div>
         </div>
       )}
-      {error && <p className="error small" style={{ marginTop: 8 }}>{error.text}{error.plan && <> · <Link to="/app/plan">See Premium</Link></>}</p>}
+      {(error || mic.error) && <p className="error small" style={{ marginTop: 8 }}>{error?.text ?? mic.error}{error?.plan && <> · <Link to="/app/plan">See Premium</Link></>}</p>}
     </div>
   );
 }

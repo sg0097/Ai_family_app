@@ -308,7 +308,7 @@ export async function parentRoutes(app: FastifyInstance) {
       where: { parentId: req.params.id },
       orderBy: { createdAt: 'desc' },
       take: Math.min(Number(req.query.limit) || 50, 200),
-      select: { id: true, direction: true, body: true, kind: true, buttons: true, payload: true, handledBy: true, toPhone: true, voiceClipId: true, createdAt: true },
+      select: { id: true, direction: true, body: true, kind: true, buttons: true, payload: true, handledBy: true, toPhone: true, voiceClipId: true, voiceNote: { select: { id: true, seconds: true } }, createdAt: true },
     });
     return messages.reverse();
   });

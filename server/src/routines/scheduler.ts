@@ -7,6 +7,7 @@ import { runCareRules } from '../care/rules.js';
 import { HttpError } from '../lib/http.js';
 import { isDueOn } from './schedule.js';
 import { planOf } from '../lib/plan.js';
+import { runSpecialDays } from '../care/specialDays.js';
 
 /** Don't send a reminder that is this late (e.g. a routine created at 11:00 for 08:00 starts tomorrow). */
 const STALE_AFTER_MINUTES = 120;
@@ -35,6 +36,9 @@ export async function tick(now: DateTime = DateTime.utc()) {
       where: { parentId: parent.id, status: { in: ['SCHEDULED', 'SENT'] }, localDate: { lt: today } },
       data: { status: 'NO_RESPONSE' },
     });
+
+    // A birthday must never be missed because of another parent's error.
+    await runSpecialDays(parent, now).catch((err) => console.error('[special days]', (err as Error).message));
   }
 
   const due = await prisma.routineOccurrence.findMany({

@@ -98,7 +98,7 @@ export interface RoutineInput extends ScheduleFields, CareFields {
 
 export interface AppNotification {
   id: string;
-  kind: 'NOT_DONE' | 'RESOLVED' | 'SILENCE' | 'HELP' | 'REPORT' | 'SYMPTOM' | 'REFILL' | 'APPOINTMENT' | 'TEAM' | 'DAILY';
+  kind: 'NOT_DONE' | 'RESOLVED' | 'SILENCE' | 'HELP' | 'REPORT' | 'SYMPTOM' | 'REFILL' | 'APPOINTMENT' | 'TEAM' | 'DAILY' | 'CHECKIN' | 'MIDDAY' | 'VOICE' | 'SPECIAL_DAY';
   title: string;
   body: string;
   createdAt: string;
@@ -183,7 +183,36 @@ export interface ChatMessage {
   handledBy: string | null;
   toPhone: string | null;
   voiceClipId: string | null;
+  /** The parent sent a voice note. */
+  voiceNote?: { id: string; seconds: number } | null;
   createdAt: string;
+}
+
+export interface ParentVoiceNote {
+  id: string;
+  seconds: number;
+  createdAt: string;
+  listenedAt: string | null;
+  repliedAt: string | null;
+  /** The reminder that was open when it arrived. */
+  after: string | null;
+}
+
+export interface ParentVoiceNotes {
+  /** WhatsApp's 24h window is open, so a spoken reply can go now. */
+  canReply: boolean;
+  notes: ParentVoiceNote[];
+}
+
+export interface SpecialDay {
+  id: string;
+  kind: 'BIRTHDAY' | 'ANNIVERSARY' | 'OTHER';
+  label: string;
+  month: number;
+  day: number;
+  wish: string | null;
+  date: string;
+  inDays: number;
 }
 
 export interface FamilyMember extends ParentSummary {

@@ -17,7 +17,7 @@ export const FREE_HISTORY_DAYS = BASIC_HISTORY_DAYS;
 export type PremiumFeature = 'voice' | 'team' | 'checkin' | 'report' | 'history';
 
 const FEATURE_NAME: Record<PremiumFeature, string> = {
-  voice: 'Reminders in your own voice',
+  voice: 'Sending your own voice',
   team: 'Sharing with brothers and sisters',
   checkin: 'Saying hi any time',
   report: 'The doctor visit report',

@@ -6,7 +6,7 @@ import { useApi } from '../hooks';
 import type { AppNotification } from '../types';
 import { Icon, type IconName } from './Icon';
 
-const ICON: Record<AppNotification['kind'], IconName> = { NOT_DONE: 'clock', RESOLVED: 'check', SILENCE: 'message', HELP: 'alert', REPORT: 'report', SYMPTOM: 'bandage', REFILL: 'pill', APPOINTMENT: 'calendar', TEAM: 'heart', DAILY: 'check' };
+const ICON: Record<AppNotification['kind'], IconName> = { NOT_DONE: 'clock', RESOLVED: 'check', SILENCE: 'message', HELP: 'alert', REPORT: 'report', SYMPTOM: 'bandage', REFILL: 'pill', APPOINTMENT: 'calendar', TEAM: 'heart', DAILY: 'check', CHECKIN: 'smile', MIDDAY: 'sun', VOICE: 'mic', SPECIAL_DAY: 'gift' };
 
 /** The child's alerts: things not done, silence, HELP, and "it's sorted" updates. */
 export function NotificationBell() {
@@ -46,7 +46,7 @@ export function NotificationBell() {
               data.items.map((n) => (
                 <Link
                   key={n.id}
-                  to={`/app/p/${n.parentId}/${n.kind === 'REPORT' ? 'report' : n.kind === 'HELP' ? '' : 'report'}`}
+                  to={`/app/p/${n.parentId}/${n.kind === 'REPORT' ? 'report' : n.kind === 'SPECIAL_DAY' || n.kind === 'REFILL' || n.kind === 'APPOINTMENT' ? 'care' : ''}`}
                   className={`notif${n.readAt ? '' : ' unread'}`}
                   onClick={() => {
                     setOpen(false);

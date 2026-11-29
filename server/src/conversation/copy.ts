@@ -67,6 +67,12 @@ interface Strings {
   checkIn: (family: string, text: string) => string;
   checkInIdeas: (n: string) => string[];
   ackCheckIn: (family: string) => string;
+  /** The parent sent a voice note: it went to the family as it is, nobody else hears it. */
+  voiceReceived: (family: string) => string;
+  /** Asked after a voice note while a reminder is open, since nothing listens to the audio. */
+  voiceAsk: (what: string) => string;
+  /** Sent with the child's voice reply. */
+  voiceFrom: (family: string) => string;
 }
 
 const period = (h: number, words: [string, string, string, string]) => (h < 12 ? words[0] : h < 16 ? words[1] : h < 19 ? words[2] : words[3]);
@@ -123,6 +129,9 @@ const HINGLISH: Strings = {
   checkIn: (f, text) => `${f} ka message: “${text}”\nEk tap mein bata dijiye ❤️`,
   checkInIdeas: (n) => [`${n}, kaisi ho? Khana kha liya?`, `${n}, aaj din kaisa gaya?`, `${n}, yaad aa rahi thi aapki ❤️`],
   ackCheckIn: (f) => `${f} ko bata diya ❤️`,
+  voiceReceived: (f) => `Aapki awaaz ${f} ko bhej di ❤️`,
+  voiceAsk: (w) => `Aur ${w}? Ek tap mein bata dijiye 👇`,
+  voiceFrom: (f) => `${f} ki awaaz 🎤❤️`,
 };
 
 const HINDI: Strings = {
@@ -176,6 +185,9 @@ const HINDI: Strings = {
   checkIn: (f, text) => `${f} का संदेश: “${text}”\nएक टैप में बता दीजिए ❤️`,
   checkInIdeas: (n) => [`${n}, कैसी हो? खाना खा लिया?`, `${n}, आज दिन कैसा गया?`, `${n}, आपकी याद आ रही थी ❤️`],
   ackCheckIn: (f) => `${f} को बता दिया ❤️`,
+  voiceReceived: (f) => `आपकी आवाज़ ${f} को भेज दी ❤️`,
+  voiceAsk: (w) => `और ${w}? एक टैप में बता दीजिए 👇`,
+  voiceFrom: (f) => `${f} की आवाज़ 🎤❤️`,
 };
 
 const ENGLISH: Strings = {
@@ -229,6 +241,9 @@ const ENGLISH: Strings = {
   checkIn: (f, text) => `A message from ${f}: “${text}”\nOne tap to reply ❤️`,
   checkInIdeas: (n) => [`${n}, how are you? Have you eaten?`, `${n}, how was your day?`, `${n}, thinking of you ❤️`],
   ackCheckIn: (f) => `I’ve told ${f} ❤️`,
+  voiceReceived: (f) => `I’ve sent your voice note to ${f} ❤️`,
+  voiceAsk: (w) => `And ${w}? One tap to let me know 👇`,
+  voiceFrom: (f) => `A voice note from ${f} 🎤❤️`,
 };
 
 const STRINGS: Record<Language, Strings> = { HINGLISH, HINDI, ENGLISH };
@@ -352,4 +367,18 @@ export function checkIn(parent: ParentProfile, family: string, checkInId: string
     session: { text: t.checkIn(family, text), buttons },
     template: { name: 'child_checkin', language: TEMPLATE_LANG[parent.language], params: [family, text], buttonPayloads: buttons.map((b) => b.id) },
   };
+}
+
+/** A wish the child wrote for a birthday or anniversary, sent on the morning of the day. */
+export function wish(parent: ParentProfile, text: string, family: string): Out {
+  return {
+    session: { text: signed(text, family) },
+    template: { name: 'child_wish', language: TEMPLATE_LANG[parent.language], params: [family, text] },
+  };
+}
+
+/** The child's spoken reply to the parent's voice note. */
+export function voiceReply(parent: ParentProfile, family: string): { session: SessionMessage } {
+  // No template: a voice note can only go inside the 24h window, so neither does its caption.
+  return { session: { text: strings(parent.language).voiceFrom(family) } };
 }

@@ -117,8 +117,10 @@ model ParentProfile {
   appointments    Appointment[]
   notes           CareNote[]
   voiceClips      VoiceClip[]
+  voiceNotes      ParentVoiceNote[]
   checkIns        CheckIn[]
   memories        Memory[]
+  specialDays     SpecialDay[]
 }
 
 enum Language {
@@ -274,6 +276,8 @@ model Message {
   handledBy    String? // RULES | LLM | BUTTON | NONE
   occurrenceId String?
   voiceClipId  String? // an audio message: which clip was sent
+  mediaId      String? // the parent sent a voice note: WhatsApp's media id, fetched by the worker
+  voiceNote    ParentVoiceNote?
   deliveryStatus String? // sent | delivered | read | failed (from WhatsApp's receipts)
   failureReason  String?
   createdAt    DateTime       @default(now())
@@ -362,6 +366,7 @@ model VoiceClip {
   authorId  String
   author    User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
   label     String // "Good morning, Mummy"
+  kind      String        @default("library") // library | reply (a one-off answer to the parent's voice note)
   mime      String
   data      Bytes
   seconds   Int
@@ -426,4 +431,40 @@ model Payment {
   paidAt      DateTime?
 
   @@index([userId])
+}
+
+// A voice note the parent sent on WhatsApp. Nothing listens to it but the family: no
+// transcription, no AI. The child hears it on the dashboard and can answer in their own voice.
+model ParentVoiceNote {
+  id           String        @id @default(cuid())
+  parentId     String
+  parent       ParentProfile @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  messageId    String        @unique
+  message      Message       @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  mime         String
+  data         Bytes
+  seconds      Int
+  occurrenceId String? // the reminder that was open when it arrived
+  listenedAt   DateTime?
+  repliedAt    DateTime?
+  createdAt    DateTime      @default(now())
+
+  @@index([parentId, createdAt])
+}
+
+// Birthdays and anniversaries: the child is reminded the day before and on the day, and can
+// have a wish signed with their name sent to the parent that morning.
+model SpecialDay {
+  id        String        @id @default(cuid())
+  parentId  String
+  parent    ParentProfile @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  kind      String // BIRTHDAY | ANNIVERSARY | OTHER
+  label     String // "Mummy's birthday"
+  month     Int // 1-12
+  day       Int // 1-31
+  wish      String? // sent to the parent at 8 AM on the day, signed; null = only remind the child
+  lastSentYear Int? // the wish went this year
+  createdAt DateTime      @default(now())
+
+  @@index([parentId])
 }

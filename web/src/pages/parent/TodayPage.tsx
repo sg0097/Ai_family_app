@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api } from '../../api';
 import { RecentCheckIns } from '../../components/CheckIn';
+import { ParentVoices } from '../../components/ParentVoices';
 import { Ask } from '../../components/Ask';
 import { Num } from '../../components/Num';
 import { Icon, RoutineIcon } from '../../components/Icon';
@@ -260,6 +261,7 @@ function FromParent({ extra }: { extra?: React.ReactNode }) {
         <h2>From {today.parent.name}</h2>
         <Link to="history?view=messages" className="link-btn small">All messages →</Link>
       </div>
+      <ParentVoices parentId={id} parentName={today.parent.name} timeZone={today.parent.timezone} />
       <ul className="quotes">
         {said.map((m) => (
           <li key={m.id}>

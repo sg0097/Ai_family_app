@@ -23,6 +23,8 @@ export interface InboundMessage {
   from: string;
   text: string;
   buttonPayload?: string;
+  /** A voice note: the provider's media id, downloaded later by the worker. */
+  mediaId?: string;
   timestamp: Date;
 }
 
@@ -36,4 +38,6 @@ export interface WhatsAppProvider {
   sendSession(to: string, msg: SessionMessage): Promise<string>;
   sendAudio(to: string, audio: AudioMessage): Promise<string>;
   sendTemplate(to: string, tpl: TemplateMessage, preview: SessionMessage): Promise<string>;
+  /** Fetch media the parent sent (a voice note). */
+  downloadMedia(mediaId: string): Promise<AudioMessage>;
 }

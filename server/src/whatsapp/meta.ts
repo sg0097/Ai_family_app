@@ -36,6 +36,17 @@ export class MetaWhatsApp implements WhatsAppProvider {
     return this.post({ messaging_product: 'whatsapp', to, type: 'audio', audio: { id: json.id } });
   }
 
+  /** Media ids resolve to a short-lived URL that also needs the token. */
+  async downloadMedia(mediaId: string) {
+    const auth = { Authorization: `Bearer ${env.META_ACCESS_TOKEN}` };
+    const meta = await fetch(`${GRAPH}/${mediaId}`, { headers: auth });
+    const info = (await meta.json()) as { url?: string; mime_type?: string; error?: { message: string } };
+    if (!meta.ok || !info.url) throw new Error(`WhatsApp media lookup failed: ${info.error?.message ?? meta.status}`);
+    const file = await fetch(info.url, { headers: auth });
+    if (!file.ok) throw new Error(`WhatsApp media download failed: ${file.status}`);
+    return { data: Buffer.from(await file.arrayBuffer()), mime: info.mime_type ?? file.headers.get('content-type') ?? 'audio/ogg' };
+  }
+
   async sendTemplate(to: string, tpl: TemplateMessage) {
     const components: unknown[] = [];
     if (tpl.params.length) {
@@ -85,6 +96,7 @@ interface MetaWebhook {
           text?: { body: string };
           interactive?: { button_reply?: { id: string; title: string } };
           button?: { payload: string; text: string };
+          audio?: { id: string; mime_type?: string; voice?: boolean };
         }[];
       };
     }[];
@@ -103,6 +115,8 @@ export function parseMetaWebhook(body: MetaWebhook): InboundMessage[] {
           out.push({ ...base, text: m.interactive.button_reply.title, buttonPayload: m.interactive.button_reply.id });
         } else if (m.type === 'button' && m.button) {
           out.push({ ...base, text: m.button.text, buttonPayload: m.button.payload });
+        } else if (m.type === 'audio' && m.audio?.id) {
+          out.push({ ...base, text: '🎤 Voice note', mediaId: m.audio.id });
         }
       }
     }

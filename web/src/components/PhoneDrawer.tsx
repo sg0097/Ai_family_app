@@ -3,6 +3,8 @@ import { api } from '../api';
 import { useApi } from '../hooks';
 import type { ChatMessage, Routine } from '../types';
 import { Chat } from './Chat';
+import { Icon } from './Icon';
+import { useRecorder } from './Voice';
 
 const QUICK = ['Haan beta, breakfast ke baad le li thi', 'Aaj BP 138/85 tha', '5 glass paani hua hai', 'Kal se pair mein thoda dard hai', 'Kaise ho beta?', 'HELP'];
 
@@ -28,6 +30,11 @@ export function PhoneDrawer({ parentId, parentName, parentPhone, timeZone, onCha
       setBusy(false);
     }
   }
+  // Hold the parent's phone and speak, as they would on WhatsApp.
+  const mic = useRecorder(async (clip) => {
+    const data = await clip.base64();
+    run(() => api('/dev/inbound-voice', { body: { parentId, mime: clip.blob.type, data } }));
+  });
   const send = (body: string, payload?: string) => run(() => api('/dev/inbound', { body: { parentId, text: body, payload } }));
 
   function submit(e: FormEvent) {
@@ -69,15 +76,26 @@ export function PhoneDrawer({ parentId, parentName, parentPhone, timeZone, onCha
         </select>
       </div>
       <Chat messages={msgs.data ?? []} parentPhone={parentPhone} timeZone={timeZone} asParent onTap={(b) => send(b.title, b.id)} height="auto" />
-      {error && <p className="error" style={{ padding: '6px 12px 0' }}>{error}</p>}
+      {(error || mic.error) && <p className="error" style={{ padding: '6px 12px 0' }}>{error || mic.error}</p>}
       <div className="quick">
         {QUICK.map((q) => (
           <button key={q} className="chip" disabled={busy} onClick={() => send(q)}>{q}</button>
         ))}
       </div>
       <form className="composer" onSubmit={submit}>
-        <input className="input" aria-label="Message" placeholder={`Reply as ${parentName}…`} value={text} onChange={(e) => setText(e.target.value)} style={{ borderRadius: 999 }} />
-        <button type="submit" className="btn" disabled={busy || !text.trim()}>Send</button>
+        {mic.recording ? (
+          <span className="sim-rec"><i aria-hidden /> Recording {mic.secs}s…</span>
+        ) : (
+          <input className="input" aria-label="Message" placeholder={`Reply as ${parentName}…`} value={text} onChange={(e) => setText(e.target.value)} style={{ borderRadius: 999 }} />
+        )}
+        {text.trim() && !mic.recording ? (
+          <button type="submit" className="btn" disabled={busy}>Send</button>
+        ) : mic.supported && (
+          <button type="button" className={`btn sim-mic${mic.recording ? ' on' : ''}`} disabled={busy} onClick={mic.recording ? mic.stop : mic.start}
+            aria-label={mic.recording ? 'Stop and send voice note' : `Record a voice note as ${parentName}`}>
+            <Icon name={mic.recording ? 'send' : 'mic'} size={16} />
+          </button>
+        )}
       </form>
     </aside>
   );

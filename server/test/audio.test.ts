@@ -22,3 +22,16 @@ describe('audio for WhatsApp', () => {
     await expect(forWhatsApp(Buffer.from('not audio'), 'audio/webm')).rejects.toThrow();
   });
 });
+
+describe('playback copy of a voice note', () => {
+  it('turns OGG/Opus into MP3 and reads its length', async () => {
+    const { toPlayback } = await import('../src/lib/audio.js');
+    const ffmpeg = (await import('ffmpeg-static')).default as unknown as string;
+    const { execFileSync } = await import('node:child_process');
+    const ogg = execFileSync(ffmpeg, ['-v', 'error', '-f', 'lavfi', '-i', 'sine=frequency=440:duration=3', '-c:a', 'libopus', '-f', 'ogg', 'pipe:1']);
+    const out = await toPlayback(ogg);
+    expect(out.mime).toBe('audio/mpeg');
+    expect(out.seconds).toBeGreaterThanOrEqual(3);
+    expect(out.seconds).toBeLessThanOrEqual(4);
+  });
+});

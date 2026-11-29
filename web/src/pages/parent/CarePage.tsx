@@ -1,3 +1,4 @@
+import { SpecialDays } from '../../components/SpecialDays';
 import { useSession } from '../../App';
 import { MemoryCard } from '../../components/MemoryCard';
 import { VoiceLibrary } from '../../components/Voice';
@@ -29,6 +30,7 @@ export function CarePage() {
         </div>
         <div className="dash-side">
           <VoiceLibrary parentId={id} parentName={p.name} notify={show} />
+          <SpecialDays parentId={id} parentName={p.name} notify={show} />
           {labs && <MemoryCard parentId={id} parentName={p.name} timeZone={p.timezone} />}
         </div>
       </div>

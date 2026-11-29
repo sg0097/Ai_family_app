@@ -21,3 +21,13 @@ describe('Meta webhook parsing', () => {
     expect(r).toEqual([{ waMessageId: 'a', status: 'delivered', failureReason: undefined }, { waMessageId: 'b', status: 'failed', failureReason: '131026 Message undeliverable' }]);
   });
 });
+
+describe('voice notes from the parent', () => {
+  it('reads an audio message as a voice note with its media id', () => {
+    const [m] = parseMetaWebhook({
+      entry: [{ changes: [{ value: { messages: [{ id: 'wamid.1', from: '919812345678', timestamp: '1700000000', type: 'audio', audio: { id: 'media-1', mime_type: 'audio/ogg; codecs=opus', voice: true } }] } }] }],
+    });
+    expect(m).toMatchObject({ waMessageId: 'wamid.1', mediaId: 'media-1', text: '🎤 Voice note' });
+    expect(m!.buttonPayload).toBeUndefined();
+  });
+});

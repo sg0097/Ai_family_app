@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { DateTime } from 'luxon';
 import { z } from 'zod';
 import { refreshMemory } from '../care/memory.js';
-import { checkIn, strings } from '../conversation/copy.js';
+import { checkIn, strings, voiceReply } from '../conversation/copy.js';
 import { accessibleBy } from '../lib/access.js';
 import { prisma } from '../lib/db.js';
 import { env, isDemo, isDev, labs, razorpayOn } from '../lib/env.js';
@@ -18,6 +18,7 @@ const MAX_CLIP_BYTES = 1_000_000;
 const MAX_CLIP_SECONDS = 60;
 const MAX_CLIPS = 20;
 const MAX_CHECKINS_PER_DAY = 5;
+const SESSION_WINDOW_MS = 24 * 60 * 60 * 1000;
 const AUDIO = /^audio\/(mp4|ogg|webm|mpeg|aac)(;.*)?$/;
 
 const clipBody = z.object({
@@ -46,7 +47,7 @@ export async function familyRoutes(app: FastifyInstance) {
   app.get<{ Params: { id: string } }>('/parents/:id/voice', async (req) => {
     const parent = await parentFor(req, req.params.id);
     const clips = await prisma.voiceClip.findMany({
-      where: { parentId: parent.id },
+      where: { parentId: parent.id, kind: 'library' },
       select: { id: true, label: true, seconds: true, mime: true, createdAt: true, author: { select: { name: true } }, routines: { select: { id: true, name: true } } },
       orderBy: { createdAt: 'desc' },
     });
@@ -60,7 +61,7 @@ export async function familyRoutes(app: FastifyInstance) {
     const data = Buffer.from(body.data, 'base64');
     if (!data.length) throw new HttpError(400, 'That recording is empty');
     if (data.length > MAX_CLIP_BYTES) throw new HttpError(413, 'Keep voice notes under a minute');
-    if ((await prisma.voiceClip.count({ where: { parentId: parent.id } })) >= MAX_CLIPS) throw new HttpError(409, `Up to ${MAX_CLIPS} voice notes; delete one to add another`);
+    if ((await prisma.voiceClip.count({ where: { parentId: parent.id, kind: 'library' } })) >= MAX_CLIPS) throw new HttpError(409, `Up to ${MAX_CLIPS} voice notes; delete one to add another`);
     const clip = await prisma.voiceClip.create({ data: { parentId: parent.id, authorId: req.user.sub, label: body.label, mime: body.mime, seconds: body.seconds, data } });
     return reply.code(201).send({ id: clip.id });
   });
@@ -73,6 +74,116 @@ export async function familyRoutes(app: FastifyInstance) {
   app.delete<{ Params: { id: string } }>('/voice/:id', async (req, reply) => {
     const clip = await clipFor(req, req.params.id);
     await prisma.voiceClip.delete({ where: { id: clip.id } }); // reminders using it go back to text only
+    return reply.code(204).send();
+  });
+
+  // ── The parent's voice notes, and the child's spoken replies ──
+  const noteFor = async (req: FastifyRequest, id: string) => {
+    const n = await prisma.parentVoiceNote.findFirst({ where: { id, parent: accessibleBy(req.user.sub) } });
+    if (!n) throw notFound();
+    return n;
+  };
+
+  // Hearing your parent is never behind a plan.
+  app.get<{ Params: { id: string } }>('/parents/:id/voice-notes', async (req) => {
+    const parent = await parentFor(req, req.params.id);
+    const notes = await prisma.parentVoiceNote.findMany({
+      where: { parentId: parent.id },
+      select: { id: true, seconds: true, createdAt: true, listenedAt: true, repliedAt: true, occurrenceId: true },
+      orderBy: { createdAt: 'desc' },
+      take: 12,
+    });
+    const occs = await prisma.routineOccurrence.findMany({
+      where: { id: { in: notes.flatMap((n) => (n.occurrenceId ? [n.occurrenceId] : [])) } },
+      select: { id: true, routine: { select: { name: true } } },
+    });
+    const after = new Map(occs.map((o) => [o.id, o.routine.name]));
+    const windowOpen = !!parent.lastInboundAt && Date.now() - parent.lastInboundAt.getTime() < SESSION_WINDOW_MS;
+    return {
+      canReply: windowOpen && parent.consentStatus === 'GRANTED',
+      notes: notes.map(({ occurrenceId, ...n }) => ({ ...n, after: occurrenceId ? after.get(occurrenceId) ?? null : null })),
+    };
+  });
+
+  app.get<{ Params: { id: string } }>('/parent-voice/:id/audio', async (req, reply) => {
+    const note = await noteFor(req, req.params.id);
+    return reply.header('Content-Type', note.mime).header('Cache-Control', 'private, max-age=3600').send(Buffer.from(note.data));
+  });
+
+  app.post<{ Params: { id: string } }>('/parent-voice/:id/listened', async (req) => {
+    const note = await noteFor(req, req.params.id);
+    if (!note.listenedAt) await prisma.parentVoiceNote.update({ where: { id: note.id }, data: { listenedAt: new Date() } });
+    return { ok: true };
+  });
+
+  /** Answer in your own voice. WhatsApp only carries audio inside the 24h window, so it's refused outside it. */
+  app.post<{ Params: { id: string } }>('/parents/:id/voice-reply', { bodyLimit: 2_000_000, config: { rateLimit: { max: 30, timeWindow: '1 hour' } } }, async (req, reply) => {
+    const parent = await parentFor(req, req.params.id);
+    if (parent.consentStatus !== 'GRANTED') throw new HttpError(409, `${parent.name} hasn’t said yes on WhatsApp yet`);
+    await requirePremium('voice', { parentId: parent.id });
+    const body = clipBody.omit({ label: true }).extend({ noteId: z.string().nullish() }).parse(req.body);
+    const windowOpen = !!parent.lastInboundAt && Date.now() - parent.lastInboundAt.getTime() < SESSION_WINDOW_MS;
+    if (!windowOpen) throw new HttpError(409, `WhatsApp only carries voice notes within a day of ${parent.name}’s last message. Say hi first, then reply once they answer.`);
+    const data = Buffer.from(body.data, 'base64');
+    if (!data.length) throw new HttpError(400, 'That recording is empty');
+    if (data.length > MAX_CLIP_BYTES) throw new HttpError(413, 'Keep voice notes under a minute');
+    const note = body.noteId ? await noteFor(req, body.noteId) : null;
+    if (note && note.parentId !== parent.id) throw notFound();
+    const me = await prisma.user.findUniqueOrThrow({ where: { id: req.user.sub } });
+    const family = me.name.trim().split(/\s+/)[0]!;
+    const clip = await prisma.voiceClip.create({
+      data: { parentId: parent.id, authorId: me.id, kind: 'reply', label: `Reply from ${family}`, mime: body.mime, seconds: body.seconds, data },
+    });
+    if (note) await prisma.parentVoiceNote.update({ where: { id: note.id }, data: { repliedAt: new Date(), listenedAt: note.listenedAt ?? new Date() } });
+    await enqueueOutbound({ parentId: parent.id, toPhone: parent.phone, voiceClipId: clip.id, ...voiceReply(parent, family) });
+    return reply.code(201).send({ id: clip.id });
+  });
+
+  // ── Special days ──
+  const specialBody = z.object({
+    kind: z.enum(['BIRTHDAY', 'ANNIVERSARY', 'OTHER']),
+    label: z.string().trim().min(1).max(60),
+    month: z.number().int().min(1).max(12),
+    day: z.number().int().min(1).max(31),
+    wish: z.string().trim().max(300).nullish(),
+  }).refine((b) => b.day <= DateTime.local(2024, b.month).daysInMonth!, { message: 'That date doesn’t exist', path: ['day'] });
+
+  app.get<{ Params: { id: string } }>('/parents/:id/special-days', async (req) => {
+    const parent = await parentFor(req, req.params.id);
+    const days = await prisma.specialDay.findMany({ where: { parentId: parent.id } });
+    const today = DateTime.utc().setZone(parent.timezone).startOf('day');
+    const next = (d: { month: number; day: number }) => {
+      for (const y of [today.year, today.year + 1]) {
+        const day = d.month === 2 && d.day === 29 && !DateTime.local(y).isInLeapYear ? 28 : d.day;
+        const at = DateTime.fromObject({ year: y, month: d.month, day }, { zone: parent.timezone });
+        if (at >= today) return { date: at.toISODate()!, inDays: Math.round(at.diff(today, 'days').days) };
+      }
+      return { date: '', inDays: 366 };
+    };
+    return days
+      .map(({ lastSentYear: _l, ...d }) => ({ ...d, ...next(d) }))
+      .sort((a, b) => a.inDays - b.inDays);
+  });
+
+  app.post<{ Params: { id: string } }>('/parents/:id/special-days', async (req, reply) => {
+    const parent = await parentFor(req, req.params.id);
+    if ((await prisma.specialDay.count({ where: { parentId: parent.id } })) >= 20) throw new HttpError(409, 'Up to 20 special days');
+    const b = specialBody.parse(req.body);
+    const row = await prisma.specialDay.create({ data: { ...b, wish: b.wish || null, parentId: parent.id } });
+    return reply.code(201).send(row);
+  });
+
+  app.put<{ Params: { id: string } }>('/special-days/:id', async (req) => {
+    const sd = await prisma.specialDay.findFirst({ where: { id: req.params.id, parent: accessibleBy(req.user.sub) } });
+    if (!sd) throw notFound();
+    const b = specialBody.parse(req.body);
+    return prisma.specialDay.update({ where: { id: sd.id }, data: { ...b, wish: b.wish || null } });
+  });
+
+  app.delete<{ Params: { id: string } }>('/special-days/:id', async (req, reply) => {
+    const sd = await prisma.specialDay.findFirst({ where: { id: req.params.id, parent: accessibleBy(req.user.sub) } });
+    if (!sd) throw notFound();
+    await prisma.specialDay.delete({ where: { id: sd.id } });
     return reply.code(204).send();
   });
 

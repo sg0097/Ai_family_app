@@ -42,6 +42,7 @@ const PATHS: Record<string, string> = {
   logout: 'M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4 M16 17l5-5-5-5 M21 12H9',
   mic: 'M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3z M19 11a7 7 0 0 1-14 0 M12 18v3',
   play: 'M7 4.5v15l12-7.5z',
+  gift: 'M3 8h18v4H3z M5 12v9h14v-9 M12 8v13 M12 8c-1.5-3-5-4.5-5.5-2S9.5 8 12 8z M12 8c1.5-3 5-4.5 5.5-2S14.5 8 12 8z',
   stop: 'M7 7h10v10H7z',
   trash: 'M4 7h16 M10 11v6 M14 11v6 M6 7l1 13h10l1-13 M9 7V4h6v3',
   memory: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2',

@@ -1,4 +1,6 @@
-import type { EventSource, EventType, Prisma, Routine, RoutineOccurrence, RoutineType } from '@prisma/client';
+import type { EventSource, EventType, ParentProfile, Prisma, Routine, RoutineOccurrence, RoutineType } from '@prisma/client';
+import { toPlayback } from '../lib/audio.js';
+import { whatsapp } from '../whatsapp/index.js';
 import { prisma } from '../lib/db.js';
 import { enqueueOutbound } from '../lib/queues.js';
 import type { Button, SessionMessage } from '../whatsapp/types.js';
@@ -74,6 +76,8 @@ export async function processInbound(messageId: string) {
     reply({ text: t.stopped });
     return flush(outbox);
   }
+
+  if (msg.kind === 'voice') return handleVoiceNote(msg.id, msg.mediaId, parent, childName, t, reply).then(() => flush(outbox));
 
   // A one-tap answer to the child's check-in: record how they feel and tell the family.
   const ci = msg.payload?.match(/^ci:([^:]+):(good|okay|low)$/);
@@ -212,6 +216,62 @@ export async function processInbound(messageId: string) {
   else if (acks.length || safety.length) reply({ text: [...new Set(acks), ...safety].join(' ') });
   else reply({ text: modelRan ? '❤️' : t.notUnderstood });
   return flush(outbox);
+}
+
+/**
+ * The parent spoke instead of typing. Nothing transcribes it (v1 has no AI): the family hears it
+ * as it is. The parent is told it reached them and, if a reminder is open, gets the usual
+ * one-tap answer so the day still adds up.
+ */
+async function handleVoiceNote(
+  messageId: string,
+  mediaId: string | null,
+  parent: ParentProfile,
+  childName: string,
+  t: ReturnType<typeof strings>,
+  reply: (s: SessionMessage) => void,
+) {
+  if (!mediaId) return prisma.message.update({ where: { id: messageId }, data: { handledBy: 'NONE' } });
+  // Throws on a network error so the queue retries; WhatsApp keeps media for 30 days.
+  const raw = await whatsapp.downloadMedia(mediaId);
+  const audio = await toPlayback(raw.data).catch((err) => {
+    console.error('[voice] conversion failed, keeping the original:', (err as Error).message);
+    return { data: raw.data, mime: raw.mime.split(';')[0]!, seconds: 0 };
+  });
+  const open = await prisma.routineOccurrence.findFirst({
+    where: { parentId: parent.id, status: 'SENT' },
+    include: { routine: true },
+    orderBy: { scheduledFor: 'desc' },
+  });
+  const note = await prisma.$transaction(async (tx) => {
+    const n = await tx.parentVoiceNote.create({
+      data: { parentId: parent.id, messageId, mime: audio.mime, data: new Uint8Array(audio.data), seconds: audio.seconds, occurrenceId: open?.id },
+    });
+    await tx.message.update({ where: { id: messageId }, data: { handledBy: 'VOICE' } });
+    return n;
+  });
+
+  const at = DateTime.fromJSDate(note.createdAt).setZone(parent.timezone).toFormat('h:mm a');
+  const len = audio.seconds ? ` (${audio.seconds < 60 ? `${audio.seconds}s` : `${Math.floor(audio.seconds / 60)}:${String(audio.seconds % 60).padStart(2, '0')}`})` : '';
+  await notifyChild({
+    parentId: parent.id,
+    kind: 'VOICE',
+    title: `🎤 ${parent.name} sent you a voice note`,
+    body: `At ${at}${len}${open ? `, after the ${open.routine.name} reminder` : ''}. Listen on Today.`,
+    dedupeKey: `voice:${note.id}`,
+  });
+
+  // Only yes/no reminders get buttons; readings still need the number typed.
+  const ask = open && (open.routine.type === 'MEDICINE' || open.routine.type === 'WALK');
+  if (ask) {
+    reply({
+      text: `${t.voiceReceived(childName)} ${t.voiceAsk(open.routine.name)}`,
+      buttons: [
+        { id: payload.occurrence(open.id, 'done'), title: open.routine.type === 'WALK' ? t.btnWalked : t.btnTook },
+        { id: payload.occurrence(open.id, 'not_done'), title: t.btnNotYet },
+      ],
+    });
+  } else reply({ text: t.voiceReceived(childName) });
 }
 
 async function flush(outbox: OutboundJob[]) {
