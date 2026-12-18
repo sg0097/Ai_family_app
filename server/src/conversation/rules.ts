@@ -1,4 +1,5 @@
 import type { RoutineType } from '@prisma/client';
+import { findAsks, type AskContext } from './asks.js';
 import { isPlausible, type Finding, type Understanding } from './findings.js';
 import { canonicalSymptom } from './symptoms.js';
 
@@ -16,6 +17,11 @@ const YES = [
 const NO = [
   'nahi', 'nahin', 'nhi', 'nai', 'no', 'nope', 'abhi nahi', 'bhool', 'bhool gayi', 'bhool gaya', 'bhul gayi', 'bhul gaya',
   'नहीं', 'नही', 'अभी नहीं', 'भूल गई', 'भूल गया',
+];
+// "le li" / "kha li" (took, ate) is said of medicines.
+const TOOK = [
+  'le li', 'le liya', 'le lia', 'le li thi', 'le li hai', 'kha li', 'khaa li', 'kha liya', 'kha li thi', 'nahi li', 'nahin li', 'nhi li', 'nahi khayi',
+  'nahi khai', 'took', 'taken', 'took it', 'have taken', "didn't take", 'didnt take', 'ले ली', 'ले लिया', 'खा ली', 'नहीं ली',
 ];
 const YES_EMOJI = ['✅', '👍', '👌'];
 const NO_EMOJI = ['❌', '👎'];
@@ -78,6 +84,7 @@ const firstMatch = <T>(text: string, table: [T, string[]][]) => table.find(([, w
 export function normalize(text: string): string {
   return text
     .toLowerCase()
+    .replace(/[︀-️‍]/g, '') // emoji variation selectors and joiners (▶️, ❤️), which \p{M} below would keep
     .replace(/[०-९]/g, (d) => String('०१२३४५६७८९'.indexOf(d))) // Devanagari digits → 0-9
     .replace(/[^\p{L}\p{M}\p{N}\s/.\\-]/gu, ' ') // drop punctuation and emoji; keep letters with their vowel signs (\p{M}, needed for Devanagari), "/" for 138/85 and "." for 62.5
     .replace(/(\D)\.|\.(\D|$)/g, '$1 $2')
@@ -85,8 +92,11 @@ export function normalize(text: string): string {
     .trim();
 }
 
-export function parseWithRules(raw: string, pending: RoutineType[] = []): Understanding {
-  const text = normalize(raw);
+export function parseWithRules(raw: string, pending: RoutineType[] = [], ctx: AskContext = {}): Understanding {
+  // Asks first ("dawa khatam ho gayi", "call karna"): their clauses are kept out of the readings
+  // and yes/no below, so "khatam ho gaya" never reads as "ho gaya" (done).
+  const asks = findAsks(raw, normalize, ctx);
+  const text = asks.rest;
   const tokens = text ? text.split(' ') : [];
   const findings: Finding[] = [];
   let confident = true;
@@ -137,13 +147,14 @@ export function parseWithRules(raw: string, pending: RoutineType[] = []): Unders
       confident = false; // "haan, nahi bhooli" — let the model work it out
     } else {
       const routine = firstMatch(text, ROUTINE_WORDS);
+      const likely = !routine && hasAny(text, TOOK) ? ('MEDICINE' as const) : undefined;
       const note = firstMatch(text, NOTES);
-      findings.push({ kind: 'confirm', done: yes, ...(routine && { routine }), ...(note && { note }) });
+      findings.push({ kind: 'confirm', done: yes, ...(routine && { routine }), ...(likely && { likely }), ...(note && { note }) });
     }
   }
 
-  if (!findings.length || tokens.length > 10) confident = false;
-  return { findings: findings.filter(isPlausible), confident };
+  if ((!findings.length && !asks.findings.length) || tokens.length > 10) confident = false;
+  return { findings: [...findings, ...asks.findings].filter(isPlausible), confident };
 }
 
 function sinceOf(text: string): { since?: string } {
@@ -169,6 +180,12 @@ export function isEmergencyRequest(raw: string): boolean {
 
 export function isStopRequest(raw: string): boolean {
   return ['stop', 'band karo', 'unsubscribe', 'बंद करो', 'बंद'].includes(normalize(raw));
+}
+
+/** "suno", "सुनिए", "play": the parent asking to hear the voice note that's waiting. */
+export function isListenRequest(raw: string): boolean {
+  const text = normalize(raw);
+  return /^(suno|suniye|sunao|sunaiye|sun|listen|play|सुनो|सुनिए|सुनिये|सुनाओ|सुनाइए)( ji| जी)?$/.test(text);
 }
 
 export function consentAnswer(raw: string): 'yes' | 'no' | null {

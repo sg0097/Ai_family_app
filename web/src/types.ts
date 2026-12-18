@@ -98,7 +98,7 @@ export interface RoutineInput extends ScheduleFields, CareFields {
 
 export interface AppNotification {
   id: string;
-  kind: 'NOT_DONE' | 'RESOLVED' | 'SILENCE' | 'HELP' | 'REPORT' | 'SYMPTOM' | 'REFILL' | 'APPOINTMENT' | 'TEAM' | 'DAILY' | 'CHECKIN' | 'MIDDAY' | 'VOICE' | 'SPECIAL_DAY';
+  kind: 'NOT_DONE' | 'RESOLVED' | 'SILENCE' | 'HELP' | 'REPORT' | 'SYMPTOM' | 'REFILL' | 'APPOINTMENT' | 'TEAM' | 'DAILY' | 'CHECKIN' | 'MIDDAY' | 'VOICE' | 'SPECIAL_DAY' | 'NEED' | 'SAID';
   title: string;
   body: string;
   createdAt: string;
@@ -170,6 +170,31 @@ export interface Today {
   };
   appointments: { id: string; title: string; place: string | null; at: string }[];
   pinnedNotes: { id: string; text: string; author: string | null }[];
+  /** What they asked for on WhatsApp and nobody has sorted yet. */
+  needs: Need[];
+}
+
+export type NeedKind = 'MEDICINE' | 'BUY' | 'FIX' | 'BILL' | 'DOCTOR' | 'VISITED' | 'HELP' | 'CALL' | 'VISIT' | 'MISSING';
+
+/** Something the parent asked for in their own words, kept as a to-do for the family. */
+export interface Need {
+  id: string;
+  kind: NeedKind;
+  /** The to-do: "Order more Telma 40", "Call Mummy back". */
+  title: string;
+  /** Their own words, latest mention. */
+  quote: string;
+  item: string | null;
+  medicineId: string | null;
+  /** A doctor's visit they mentioned; 00:00 in their timezone when they didn't say a time. */
+  at: string | null;
+  mentions: number;
+  createdAt: string;
+  updatedAt: string;
+  status?: 'open' | 'done' | 'dismissed';
+  doneBy?: string | null;
+  doneAt?: string | null;
+  toldParentAt?: string | null;
 }
 
 
@@ -183,8 +208,14 @@ export interface ChatMessage {
   handledBy: string | null;
   toPhone: string | null;
   voiceClipId: string | null;
+  /** Length of the child's clip; null if it has been deleted since. */
+  voiceSeconds?: number | null;
   /** The parent sent a voice note. */
   voiceNote?: { id: string; seconds: number } | null;
+  /** WhatsApp's receipt: sent | delivered | read | failed. */
+  deliveryStatus?: string | null;
+  /** What the assistant took from the parent's message and did: ["BP 138/85 saved"]. */
+  understood?: string[] | null;
   createdAt: string;
 }
 
@@ -198,10 +229,28 @@ export interface ParentVoiceNote {
   after: string | null;
 }
 
+/** The family's voice that went to the parent, or is waiting for them to tap Listen. */
+export interface SentVoice {
+  id: string;
+  /** null when the recording was deleted since. */
+  clipId: string | null;
+  label: string;
+  seconds: number;
+  kind: 'library' | 'reply' | 'hello' | 'wish';
+  by: string | null;
+  /** The reminder it played with. */
+  reminder: string | null;
+  status: 'waiting' | 'expired' | 'sent' | 'delivered' | 'read' | 'failed';
+  at: string;
+}
+
 export interface ParentVoiceNotes {
-  /** WhatsApp's 24h window is open, so a spoken reply can go now. */
-  canReply: boolean;
+  /** A voice can be sent: it goes now, or waits for the parent to tap Listen. */
+  canSend: boolean;
+  /** WhatsApp's 24h window is open, so a voice goes straight away. */
+  windowOpen: boolean;
   notes: ParentVoiceNote[];
+  sent: SentVoice[];
 }
 
 export interface SpecialDay {
@@ -211,6 +260,9 @@ export interface SpecialDay {
   month: number;
   day: number;
   wish: string | null;
+  /** The wish in the child's voice. */
+  voiceClipId: string | null;
+  voiceSeconds: number | null;
   date: string;
   inDays: number;
 }
@@ -219,6 +271,8 @@ export interface FamilyMember extends ParentSummary {
   lastInboundAt: string | null;
   today: { done: number; total: number; routines: { type: RoutineType; name: string; status: TodayStatus; latest: string | null; childAlertedAt: string | null }[] };
   attention: number;
+  /** Things they asked for that are still open. */
+  needs?: number;
   alerts: number;
   urgent: { text: string; at: string }[];
 }

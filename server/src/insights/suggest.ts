@@ -42,7 +42,7 @@ export async function suggestions(parentId: string): Promise<Suggestion[]> {
 
   if (parent.consentStatus !== 'GRANTED') return [];
 
-  const [occs, events, medicines, appointments, specialDays, unheard] = await Promise.all([
+  const [occs, events, medicines, appointments, specialDays, unheard, waitingVoice, needs] = await Promise.all([
     prisma.routineOccurrence.findMany({
       where: { parentId, localDate: { gte: weekAgo.toISODate()! } },
       include: { routine: true },
@@ -52,6 +52,9 @@ export async function suggestions(parentId: string): Promise<Suggestion[]> {
     prisma.appointment.findMany({ where: { parentId, status: 'UPCOMING', at: { gte: now.startOf('day').toJSDate(), lte: now.plus({ days: 14 }).toJSDate() } }, orderBy: { at: 'asc' } }),
     prisma.specialDay.findMany({ where: { parentId } }),
     prisma.parentVoiceNote.count({ where: { parentId, listenedAt: null } }),
+    prisma.voiceWaiting.findFirst({ where: { parentId, status: 'waiting' }, orderBy: { createdAt: 'asc' } }),
+    // What they asked for is shown above these, with its own buttons (web: WhatToDo).
+    prisma.need.findMany({ where: { parentId, status: 'open' }, select: { kind: true, medicineId: true } }),
   ]);
   const nextVisit = appointments[0];
   const visitWhen = nextVisit ? day(nextVisit.at).toFormat('cccc') : '';
@@ -98,7 +101,7 @@ export async function suggestions(parentId: string): Promise<Suggestion[]> {
   // 3. Tablets running out.
   for (const m of medicines) {
     const left = daysLeft(m, m.routines);
-    if (left == null || left > m.refillAlertDays) continue;
+    if (left == null || left > m.refillAlertDays || needs.some((n) => n.medicineId === m.id)) continue;
     add(left <= 2 ? 15 : 30, {
       id: `refill:${m.id}:${m.pillsLeft}`, icon: 'pill', tone: left <= 2 ? 'needs' : 'care',
       title: left === 0 ? `${m.name} has run out` : `Order more ${m.name}`,
@@ -127,7 +130,7 @@ export async function suggestions(parentId: string): Promise<Suggestion[]> {
         id: `notyet:${r.id}:${now.weekNumber}`, icon: r.voiceClipId ? 'phone' : 'mic', tone: 'care',
         title: r.voiceClipId ? `Talk to ${name} about ${r.name}` : `Add your voice to ${r.name}`,
         why: `${name} said “not yet” ${plural(notYet.length, 'time')} this week.${r.voiceClipId ? '' : ' A reminder in your own voice is harder to put off.'}`,
-        action: r.voiceClipId ? { kind: 'call', label: `Call ${name}` } : { kind: 'open', label: 'Record', to: 'care' },
+        action: r.voiceClipId ? { kind: 'call', label: `Call ${name}` } : { kind: 'open', label: 'Record', to: 'reminders' },
       });
     }
   }
@@ -163,6 +166,16 @@ export async function suggestions(parentId: string): Promise<Suggestion[]> {
       title: `Listen to ${name}’s voice note${unheard === 1 ? '' : 's'}`,
       why: `${plural(unheard, 'new voice note')} on this page. You can answer in your own voice.`,
       action: { kind: 'open', label: 'Listen', to: '#voices' },
+    });
+  }
+
+  // 7b. Your voice, still waiting: WhatsApp holds it until they tap ▶ or write, and they haven't yet.
+  if (waitingVoice && now.diff(day(waitingVoice.createdAt), 'hours').hours >= 12) {
+    add(38, {
+      id: `voice-waiting:${waitingVoice.id}`, icon: 'phone', tone: 'care',
+      title: `${name} hasn’t heard your voice note yet`,
+      why: `It’s waiting since ${day(waitingVoice.createdAt).toFormat('ccc h:mm a')} for ${name} to open WhatsApp and tap ▶. A call works too.`,
+      action: { kind: 'call', label: `Call ${name}` },
     });
   }
 
@@ -211,9 +224,9 @@ export async function suggestions(parentId: string): Promise<Suggestion[]> {
     });
   }
 
-  // One call suggestion is enough.
+  // One call suggestion is enough, and none when they've asked for a call themselves.
   const sorted = out.sort((a, b) => a.rank - b.rank);
-  const seenCall = new Set<string>();
+  const seenCall = new Set<string>(needs.some((n) => ['HELP', 'CALL', 'MISSING', 'VISIT'].includes(n.kind)) ? ['call'] : []);
   const unique = sorted.filter((s) => {
     if (s.action.kind !== 'call' || s.tone === 'nice') return true;
     if (seenCall.has('call')) return false;

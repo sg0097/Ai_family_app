@@ -3,12 +3,21 @@ import { api } from '../api';
 import { useApi } from '../hooks';
 import type { SpecialDay } from '../types';
 import { Icon } from './Icon';
+import { VoicePlay, VoiceRecorder } from './Voice';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const DAYS_IN = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 const EMOJI: Record<SpecialDay['kind'], string> = { BIRTHDAY: '🎂', ANNIVERSARY: '💐', OTHER: '🗓️' };
 
-const blank = (name: string) => ({ kind: 'BIRTHDAY' as SpecialDay['kind'], label: `${name}’s birthday`, month: 1, day: 1, wish: '' });
+const blank = (name: string) => ({
+  kind: 'BIRTHDAY' as SpecialDay['kind'],
+  label: `${name}’s birthday`,
+  month: 1,
+  day: 1,
+  wish: '',
+  voiceClipId: null as string | null,
+  voiceSeconds: null as number | null,
+});
 
 /** Birthdays and anniversaries: a nudge the evening before, and a wish signed by you that morning. */
 export function SpecialDays({ parentId, parentName, notify }: { parentId: string; parentName: string; notify: (m: string) => void }) {
@@ -16,6 +25,13 @@ export function SpecialDays({ parentId, parentName, notify }: { parentId: string
   const [form, setForm] = useState<(ReturnType<typeof blank> & { id?: string }) | null>(null);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
+  // Wish recordings made while this form is open; the ones not kept are deleted when it closes.
+  const [recorded, setRecorded] = useState<string[]>([]);
+  const discard = (keep: string | null) => {
+    for (const id of recorded) if (id !== keep) api(`/voice/${id}`, { method: 'DELETE' }).catch(() => {});
+    setRecorded([]);
+  };
+  const close = () => { discard(null); setForm(null); setError(''); };
 
   const labelFor = (kind: SpecialDay['kind']) =>
     kind === 'BIRTHDAY' ? `${parentName}’s birthday` : kind === 'ANNIVERSARY' ? 'Their anniversary' : '';
@@ -28,9 +44,10 @@ export function SpecialDays({ parentId, parentName, notify }: { parentId: string
     setSaving(true);
     setError('');
     try {
-      const body = { kind: form.kind, label: form.label, month: form.month, day: form.day, wish: form.wish.trim() || null };
+      const body = { kind: form.kind, label: form.label, month: form.month, day: form.day, wish: form.wish.trim() || null, voiceClipId: form.voiceClipId };
       if (form.id) await api(`/special-days/${form.id}`, { method: 'PUT', body });
       else await api(`/parents/${parentId}/special-days`, { body });
+      discard(form.voiceClipId);
       setForm(null);
       days.reload();
       notify('Saved. We’ll remind you the evening before.');
@@ -66,11 +83,14 @@ export function SpecialDays({ parentId, parentName, notify }: { parentId: string
                 <div className="sd-title">{EMOJI[d.kind]} {d.label}</div>
                 <div className="tiny">
                   <span className="sd-in">{d.inDays === 0 ? 'Today' : d.inDays === 1 ? 'Tomorrow' : `In ${d.inDays} days`}</span>
-                  {' · '}{d.wish ? 'wish goes at 8 AM' : 'reminder only'}
+                  {' · '}{d.wish ? (d.voiceClipId ? 'wish in your voice at 8 AM' : 'wish goes at 8 AM') : 'reminder only'}
                 </div>
               </div>
               <span className="row" style={{ gap: 2 }}>
-                <button className="icon-btn" aria-label={`Change ${d.label}`} onClick={() => setForm({ id: d.id, kind: d.kind, label: d.label, month: d.month, day: d.day, wish: d.wish ?? '' })}><Icon name="gear" size={15} /></button>
+                <button className="icon-btn" aria-label={`Change ${d.label}`}
+                  onClick={() => setForm({ id: d.id, kind: d.kind, label: d.label, month: d.month, day: d.day, wish: d.wish ?? '', voiceClipId: d.voiceClipId, voiceSeconds: d.voiceSeconds })}>
+                  <Icon name="gear" size={15} />
+                </button>
                 <button className="icon-btn" aria-label={`Remove ${d.label}`} onClick={() => remove(d)}><Icon name="trash" size={15} /></button>
               </span>
             </li>
@@ -102,9 +122,23 @@ export function SpecialDays({ parentId, parentName, notify }: { parentId: string
           <textarea className="input" rows={2} maxLength={300} aria-label="Wish"
             placeholder={`Your wish for ${parentName} (optional). Leave empty to only remind yourself.`}
             value={form.wish} onChange={(e) => setForm({ ...form, wish: e.target.value })} />
+          {(form.wish.trim() || form.voiceClipId) && (
+            <div className="sd-voice">
+              {form.voiceClipId ? (
+                <div className="sd-voice-on">
+                  <VoicePlay key={form.voiceClipId} id={form.voiceClipId} seconds={form.voiceSeconds ?? 0} label="Your wish" />
+                  <span className="tiny">Your voice goes with the wish</span>
+                  <button type="button" className="link-btn small" onClick={() => setForm({ ...form, voiceClipId: null, voiceSeconds: null })}>Remove</button>
+                </div>
+              ) : (
+                <VoiceRecorder compact parentId={parentId} parentName={parentName} mode={{ kind: 'wish' }}
+                  onSaved={({ id, seconds }) => { setRecorded((r) => [...r, id]); setForm((f) => f && { ...f, voiceClipId: id, voiceSeconds: seconds }); }} />
+              )}
+            </div>
+          )}
           {error && <p className="error small">{error}</p>}
           <div className="row" style={{ justifyContent: 'flex-end' }}>
-            <button type="button" className="btn quiet sm" onClick={() => { setForm(null); setError(''); }}>Cancel</button>
+            <button type="button" className="btn quiet sm" onClick={close}>Cancel</button>
             <button className="btn sm" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
           </div>
         </form>

@@ -3,14 +3,16 @@ import { DateTime } from 'luxon';
 import { z } from 'zod';
 import type { Medicine, ParentProfile, Routine } from '@prisma/client';
 import { daysLeft } from '../care/refill.js';
-import { consentRequest, reminder } from '../conversation/copy.js';
+import { consentRequest, needDoneMessage, reminder } from '../conversation/copy.js';
+import { enqueueOutbound } from '../lib/queues.js';
+import { signature } from '../routines/scheduler.js';
 import { doctorReport } from '../insights/doctorReport.js';
 import { accessibleBy } from '../lib/access.js';
 import { requirePremium } from '../lib/plan.js';
 import { prisma } from '../lib/db.js';
 import { HttpError, notFound } from '../lib/http.js';
 
-// Medicines, doctor appointments, family notes and the doctor-visit report.
+// Medicines, doctor appointments, family notes, what the parent asked for, and the doctor-visit report.
 
 const text = (max: number) => z.string().trim().min(1).max(max);
 const optional = (max: number) => z.string().trim().max(max).nullish().transform((v) => (v ? v : null));
@@ -119,6 +121,56 @@ export async function careRoutes(app: FastifyInstance) {
       // A new time means new reminders.
       data: { ...rest, ...(at && { at, remindedDayBefore: null, remindedSameDay: null }) },
     });
+  });
+
+  // ── What the parent asked for ("dawa khatam ho gayi", "call karna"), see conversation/asks.ts ──
+  app.get<{ Params: { id: string }; Querystring: { status?: string; limit?: string } }>('/parents/:id/needs', async (req) => {
+    await parentFor(req, req.params.id);
+    const status = req.query.status === 'all' ? undefined : req.query.status === 'closed' ? { in: ['done', 'dismissed'] } : 'open';
+    const needs = await prisma.need.findMany({
+      where: { parentId: req.params.id, ...(status && { status }) },
+      orderBy: { updatedAt: 'desc' },
+      take: Math.min(Number(req.query.limit) || 30, 100),
+      include: { doneBy: { select: { name: true } } },
+    });
+    return needs.map(({ doneBy, ...n }) => ({ ...n, doneBy: doneBy?.name.split(/\s+/)[0] ?? null }));
+  });
+
+  const needBody = z.object({
+    status: z.enum(['open', 'done', 'dismissed']),
+    /** Tell the parent on WhatsApp that it's sorted ("Priya ne aapki dawa ka intezaam kar diya hai"). */
+    tellParent: z.boolean().default(false),
+    /** The visit the family added from a doctor's-visit ask. */
+    appointmentId: z.string().nullish(),
+  });
+  // Only these have something to tell the parent; a call or a visit speaks for itself.
+  const TELLABLE = new Set(['MEDICINE', 'BUY', 'FIX', 'BILL', 'DOCTOR']);
+
+  app.patch<{ Params: { id: string } }>('/needs/:id', async (req) => {
+    const need = await prisma.need.findFirst({ where: { id: req.params.id, parent: accessibleBy(req.user.sub) }, include: { parent: true } });
+    if (!need) throw notFound();
+    const b = needBody.parse(req.body);
+    const appointment = b.appointmentId ? await prisma.appointment.findFirst({ where: { id: b.appointmentId, parentId: need.parentId } }) : null;
+    if (b.appointmentId && !appointment) throw new HttpError(400, 'Pick one of this parent’s visits');
+    const parent = need.parent;
+    const tell = b.status === 'done' && b.tellParent && TELLABLE.has(need.kind) && parent.consentStatus === 'GRANTED' && !need.toldParentAt;
+    const updated = await prisma.need.update({
+      where: { id: need.id },
+      data: {
+        status: b.status,
+        doneById: b.status === 'open' ? null : req.user.sub,
+        doneAt: b.status === 'open' ? null : new Date(),
+        ...(appointment && { appointmentId: appointment.id }),
+        ...(tell && { toldParentAt: new Date() }),
+      },
+    });
+    if (tell) {
+      // Signed the way the parent knows them: the owner's chosen name, or a sibling's first name.
+      const me = await prisma.user.findUniqueOrThrow({ where: { id: req.user.sub }, select: { name: true } });
+      const from = req.user.sub === parent.userId ? await signature(parent) : me.name.trim().split(/\s+/)[0]!;
+      await enqueueOutbound({ parentId: parent.id, toPhone: parent.phone, ...needDoneMessage(parent, from, need.kind, need.item, appointment?.remindParent ?? true) });
+    }
+    return { ...updated, toldParent: Boolean(tell) };
   });
 
   // ── Family notes ──

@@ -41,5 +41,15 @@ export async function devRoutes(app: FastifyInstance) {
 
   app.post('/dev/tick', async () => tick());
 
+  // Pretend the parent last wrote a day ago, so WhatsApp's 24h window is closed: try what the
+  // parent gets when audio can't go (the Listen button) without waiting a day.
+  app.post('/dev/close-window', async (req) => {
+    const { parentId } = z.object({ parentId: z.string() }).parse(req.body);
+    const parent = await prisma.parentProfile.findFirst({ where: { id: parentId, ...accessibleBy(req.user.sub) } });
+    if (!parent) throw notFound();
+    await prisma.parentProfile.update({ where: { id: parent.id }, data: { lastInboundAt: new Date(Date.now() - 25 * 60 * 60 * 1000) } });
+    return { ok: true };
+  });
+
   app.post('/dev/seed-demo', async (req, reply) => reply.code(201).send({ id: (await seedDemoParent(req.user.sub)).id }));
 }

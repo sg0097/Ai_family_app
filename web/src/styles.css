@@ -2435,3 +2435,90 @@ h1 em, h2 em, .big-title em { background: none; color: var(--soft-ink); font-sty
   .todo-act { grid-column: 2; }
   .todo-x { opacity: 1; }
 }
+
+/* ── Voice, both ways (2026-12-13) ──
+   Calm like the rest: ink and grey; green only for "seen", red only for a failed send. */
+.recorder.compact { padding: 8px 10px; border-radius: 12px; }
+.recorder.compact .rec-dot { width: 32px; height: 32px; }
+.recorder.compact .rec-btn b { font-size: 0.82rem; }
+.recorder.compact .rec-live { gap: 10px; }
+.recorder.compact .rec-wave { height: 18px; }
+
+.v-status { display: inline-flex; align-items: center; gap: 4px; font-size: 0.76rem; color: var(--muted); white-space: nowrap; }
+.v-status.ok { color: var(--ok); }
+.v-status.bad { color: var(--critical, #c0392b); }
+.v-status.wait svg { color: var(--ink-2); }
+
+.pv-head .pv-all { margin-left: auto; }
+.pv-empty { margin: 0 0 8px; }
+.pv-mine { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 10px; margin: 6px 0 2px; padding-top: 8px; border-top: 1px solid var(--line); }
+.pv-mine-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+
+.sayhi-mic { display: flex; align-items: center; justify-content: center; gap: 6px; width: 100%; margin-top: 8px; padding: 9px 12px; border: 1px dashed var(--line-strong); border-radius: 12px; background: none; font: inherit; font-size: 0.84rem; font-weight: 550; color: var(--ink); cursor: pointer; transition: background 0.15s, border-color 0.15s; }
+.sayhi-mic:hover { background: var(--surface-2); border-color: var(--ink-2); }
+.sayhi-voice { display: grid; gap: 8px; justify-items: start; }
+.sayhi-voice .recorder { width: 100%; box-sizing: border-box; }
+.sayhi-sent { text-align: center; }
+
+.voice-picker { display: grid; gap: 8px; justify-items: start; }
+.vpk-row { display: flex; align-items: center; gap: 12px; width: 100%; flex-wrap: wrap; }
+.vpk-row .input { flex: 1; min-width: 180px; width: auto; }
+.vpk-rec { display: grid; gap: 6px; justify-items: start; width: 100%; }
+.vpk-rec .recorder { width: 100%; box-sizing: border-box; }
+.vpk-new { display: inline-flex; align-items: center; gap: 5px; }
+.wa-voice { display: inline-flex !important; align-items: center; gap: 6px; font-size: 0.82rem; color: var(--ink-2); min-height: 0 !important; }
+
+.sd-voice .recorder { box-sizing: border-box; }
+.sd-voice-on { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 10px; border-radius: 12px; background: var(--surface-2); }
+
+.va-day + .va-day { margin-top: 14px; }
+.va-date { font-weight: 600; color: var(--ink-2); padding: 6px 0; border-bottom: 1px solid var(--line); }
+.va-list { list-style: none; margin: 0; padding: 0; }
+.va-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 6px 14px; align-items: center; padding: 9px 0; }
+.va-row + .va-row { border-top: 1px solid var(--line); }
+.va-row.mine { grid-template-columns: auto minmax(0, 1fr) auto auto; }
+.va-row.mine .voice-play .vp-btn { background: var(--surface-3); color: var(--ink); }
+.va-row.unheard .vp-btn { box-shadow: 0 0 0 3px #e2e5df; }
+.va-who { min-width: 0; font-size: 0.86rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.va-who b { font-weight: 600; }
+.va-save:hover { color: var(--ink); }
+.va-gone { min-width: 150px; font-style: italic; }
+@media (max-width: 640px) {
+  .va-row, .va-row.mine { grid-template-columns: auto minmax(0, 1fr); }
+  .va-row > .num, .va-row > .v-status, .va-row > .va-save { grid-column: 2; justify-self: start; }
+}
+
+/* ── What they asked for (2026-12-13) ──
+   Their own words come first, each with the one button that sorts it. Calm: ink and grey;
+   amber for a medicine running out, red only when they asked for help. */
+.todo-group { display: flex; align-items: center; gap: 8px; margin: 10px 2px 2px; font-size: 0.72rem; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.todo-group b { min-width: 18px; height: 18px; padding: 0 6px; border-radius: 9px; display: inline-grid; place-items: center; background: var(--ink); color: #fff; font-size: 0.7rem; letter-spacing: 0; }
+.todo-group + .todo-list .todo-item:first-child { border-top: 0; }
+.todo-list.asks + .todo-group { margin-top: 14px; }
+.todo-text .todo-quote { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.todo-quote q { font-style: normal; color: var(--ink-2); quotes: '“' '”'; }
+.todo-quote em { font-style: normal; color: var(--muted); }
+.todo-text .todo-when { display: inline-flex; align-items: center; gap: 5px; color: var(--ink); font-weight: 550; }
+.todo-item.urgent .todo-ic { background: #fdecea; color: var(--critical, #b42318); }
+.todo-item.urgent .todo-text b { color: var(--critical, #b42318); }
+.todo-act .link-btn { padding: 0 6px; color: var(--ink-2); }
+.todo-act .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line-strong); }
+.app.shell .todo-act .btn.ghost { background: transparent; color: var(--ink); }
+.todo-item.leaving { animation: todo-out .32s var(--ease) forwards; }
+@keyframes todo-out { to { opacity: 0; transform: translateX(12px); } }
+.todo-done { margin: 6px 2px 4px; border-top: 1px solid var(--line); padding-top: 8px; }
+.todo-done summary { cursor: pointer; font-size: 0.8rem; color: var(--muted); list-style: none; display: inline-flex; align-items: center; gap: 6px; }
+.todo-done summary::-webkit-details-marker { display: none; }
+.todo-done summary::before { content: '›'; display: inline-block; transition: transform .2s var(--ease); }
+.todo-done[open] summary::before { transform: rotate(90deg); }
+.todo-done ul { list-style: none; margin: 8px 0 2px; padding: 0; display: grid; gap: 6px; }
+.todo-done li { display: flex; align-items: baseline; gap: 8px; font-size: 0.84rem; color: var(--ink-2); }
+.todo-done li svg { color: var(--ok); flex: none; position: relative; top: 2px; }
+.todo-done li em { font-style: normal; color: var(--muted); font-size: 0.78rem; }
+
+/* Under each of their messages: what the assistant took from it and did. */
+.bubble .understood { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.bubble .understood span { display: inline-flex; align-items: center; gap: 4px; font-size: 0.72rem; line-height: 1.2; padding: 3px 7px; border-radius: 999px; background: rgba(22, 32, 28, 0.06); color: var(--ink-2); }
+.bubble .understood span.list { background: var(--warn-soft); color: var(--warn-ink); }
+.bubble .understood span.told { background: #fdecea; color: var(--critical, #b42318); }
+@media (prefers-reduced-motion: reduce) { .todo-item.leaving { animation: none; opacity: 0; } }

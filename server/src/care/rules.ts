@@ -47,9 +47,29 @@ export async function runCareRules(now: DateTime = DateTime.utc()) {
 
   }
 
+  followUps += await snoozedReminders(now);
   const summaries = await dailySummaries(now);
   const appointments = await appointmentReminders(now);
   return { followUps, summaries, appointments };
+}
+
+/**
+ * "Baad mein yaad dilana": ask again at the time the parent chose (conversation/processor.ts sets
+ * `snoozedUntil`). They asked for it, so quiet hours don't apply; a day that has passed does.
+ */
+export async function snoozedReminders(now: DateTime): Promise<number> {
+  const due = await prisma.routineOccurrence.findMany({
+    where: { snoozedUntil: { lte: now.toJSDate() }, status: { in: ['SENT', 'NOT_DONE'] }, routine: { active: true }, parent: { consentStatus: 'GRANTED' } },
+    include: { routine: { include: { medicine: true } }, parent: true },
+  });
+  let n = 0;
+  for (const occ of due) {
+    const claimed = await prisma.routineOccurrence.updateMany({ where: { id: occ.id, snoozedUntil: { not: null } }, data: { snoozedUntil: null } });
+    if (claimed.count !== 1 || occ.localDate !== now.setZone(occ.parent.timezone).toISODate()) continue;
+    await enqueueOutbound({ parentId: occ.parentId, toPhone: occ.parent.phone, occurrenceId: occ.id, ...followUp(occ.parent, occ.routine, occ.id, await signature(occ.parent)) });
+    n++;
+  }
+  return n;
 }
 
 const APPT_EVENING_HOUR = 19; // the evening before, parent's time

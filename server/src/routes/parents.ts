@@ -139,7 +139,8 @@ export async function parentRoutes(app: FastifyInstance) {
             total: scheduled.length,
             routines: t.routines.map((r) => ({ type: r.type, name: r.name, status: r.status, latest: r.latest, childAlertedAt: r.childAlertedAt })),
           },
-          attention: t.attention.filter((a) => a.kind !== 'emergency').length,
+          attention: t.attention.filter((a) => a.kind !== 'emergency').length + t.needs.length,
+          needs: t.needs.length,
           urgent: t.urgent,
           alerts: t.alerts.length,
         };
@@ -314,9 +315,15 @@ export async function parentRoutes(app: FastifyInstance) {
       where: { parentId: req.params.id },
       orderBy: { createdAt: 'desc' },
       take: Math.min(Number(req.query.limit) || 50, 200),
-      select: { id: true, direction: true, body: true, kind: true, buttons: true, payload: true, handledBy: true, toPhone: true, voiceClipId: true, voiceNote: { select: { id: true, seconds: true } }, createdAt: true },
+      select: { id: true, direction: true, body: true, kind: true, buttons: true, payload: true, handledBy: true, toPhone: true, voiceClipId: true, voiceNote: { select: { id: true, seconds: true } }, deliveryStatus: true, understood: true, createdAt: true },
     });
-    return messages.reverse();
+    // The child's voice notes: their length, and whether the clip still exists to play.
+    const clips = await prisma.voiceClip.findMany({
+      where: { id: { in: messages.flatMap((m) => (m.voiceClipId ? [m.voiceClipId] : [])) } },
+      select: { id: true, seconds: true },
+    });
+    const seconds = new Map(clips.map((c) => [c.id, c.seconds]));
+    return messages.reverse().map((m) => ({ ...m, voiceSeconds: m.voiceClipId ? seconds.get(m.voiceClipId) ?? null : null }));
   });
 
   app.get<{ Params: { id: string } }>('/parents/:id/routines', async (req) => {

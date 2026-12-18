@@ -4,7 +4,7 @@ import { api } from '../api';
 import { ROUTINE_LABEL, fmtTime } from '../format';
 import { useApi, useReminderPreview } from '../hooks';
 import type { Language, Medicine, Routine, RoutineInput, RoutineType } from '../types';
-import { RoutineIcon } from './Icon';
+import { Icon, RoutineIcon } from './Icon';
 import { CARE_DEFAULTS, CarePicker, FrequencyPicker } from './RoutineForm';
 import { Modal } from './ui';
 
@@ -83,8 +83,9 @@ export function ReminderDialog({ parentId, parentName, language, routine, start,
         await api(`/routines/${routine.id}`, { method: 'PATCH', body: { name, timeOfDay, frequency, daysOfWeek, intervalDays, dayOfMonth, followUpMinutes, alertAfterMinutes, target, medicineId, message } });
         onSaved('Reminder updated');
       } else {
-        await api(`/parents/${parentId}/routines`, { body: { type, name, timeOfDay, frequency, daysOfWeek, intervalDays, dayOfMonth, followUpMinutes, alertAfterMinutes, target, medicineId, message } });
-        onSaved(`Reminder added for ${fmtTime(timeOfDay)}`);
+        const created = await api<Routine>(`/parents/${parentId}/routines`, { body: { type, name, timeOfDay, frequency, daysOfWeek, intervalDays, dayOfMonth, followUpMinutes, alertAfterMinutes, target, medicineId, message } });
+        if (voice) await api(`/routines/${created.id}/voice`, { method: 'PUT', body: { voiceClipId: voice } });
+        onSaved(`Reminder added for ${fmtTime(timeOfDay)}${voice ? ', in your voice' : ''}`);
       }
     } catch (e2) {
       setErr((e2 as Error).message);
@@ -135,12 +136,10 @@ export function ReminderDialog({ parentId, parentName, language, routine, start,
             <input className="input" id="rd-goal" type="number" min={1} max={30} value={f.target ?? 8} onChange={(e) => setF({ ...f, target: Number(e.target.value) })} style={{ width: 120 }} />
           </div>
         )}
-        {routine && (
-          <div>
-            <span className="field-label">Play your voice with it <span className="muted">(sent just before the message)</span></span>
-            <VoicePicker parentId={parentId} routineId={routine.id} value={voice} onChange={setVoice} />
-          </div>
-        )}
+        <div>
+          <span className="field-label">In your voice <span className="muted">(optional; plays just before the message)</span></span>
+          <VoicePicker parentId={parentId} parentName={parentName} routineId={routine?.id} routineName={f.name} value={voice} onChange={setVoice} />
+        </div>
         <div>
           <span className="field-label">If it’s not done</span>
           <CarePicker value={f} onChange={(v) => setF({ ...f, ...v })} parentName={parentName} />
@@ -153,6 +152,7 @@ export function ReminderDialog({ parentId, parentName, language, routine, start,
         </div>
         <div className="preview-box" aria-label="What they will see on WhatsApp">
           <span className="tiny">{parentName} will get on WhatsApp</span>
+          {voice && <div className="wa them wa-voice" style={{ animation: 'none', marginTop: 6 }}><Icon name="mic" size={13} /> Your voice note</div>}
           <div className="wa them" style={{ animation: 'none', marginTop: 6, minHeight: 38 }}>
             {preview?.text ?? '…'}
             {preview && preview.buttons.length > 0 && <div className="btns">{preview.buttons.map((b) => <span key={b}>{b}</span>)}</div>}

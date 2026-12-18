@@ -15,6 +15,8 @@ export const payload = {
   checkIn: (id: string, level: 'good' | 'okay' | 'low') => `ci:${id}:${level}`,
   consent: (answer: 'yes' | 'no') => `consent:${answer}`,
   emergency: 'emergency',
+  /** "Play me the voice note that's waiting." */
+  listen: 'voice:listen',
 };
 
 interface Strings {
@@ -73,6 +75,37 @@ interface Strings {
   voiceAsk: (what: string) => string;
   /** Sent with the child's voice reply. */
   voiceFrom: (family: string) => string;
+  /** Outside WhatsApp's 24h window audio can't go, so this goes first: the child's words, and a tap to hear their voice. */
+  voiceInvite: (lead: string, family: string) => string;
+  btnListen: string;
+  /** First line of the invite for a voice hello or a reply to the parent's voice note. */
+  voiceHelloLead: (n: string) => string;
+  voiceReplyLead: (n: string) => string;
+  /** They tapped Listen again after the voice was already sent. */
+  voiceAbove: string;
+  /** They asked for something ("dawa khatam ho gayi"): it's on the family's list now. */
+  toldFamily: (family: string) => string;
+  /** Anything not recognised goes to the family as it is: never "I didn't understand". */
+  passedOn: (family: string) => string;
+  /** "Baad mein yaad dilana": when they'll be asked again. */
+  snoozed: (when: string) => string;
+  /** "kal 11 baje", "on Fri 18 Dec at 11:00 AM": a day and time from now. */
+  when: (d: DateTime, now: DateTime) => string;
+  /** A visit they mentioned that the family has already noted. */
+  apptKnown: (when: string, title: string, remind: boolean) => string;
+  nextAppt: (when: string, title: string, place: string) => string;
+  noAppt: string;
+  /** "Aaj ki dawa kaunsi hai?": read back from the family's own reminders. */
+  todayHead: (about: 'medicine' | 'today') => string;
+  nothingToday: (about: 'medicine' | 'today') => string;
+  stateNotYet: string;
+  hello: (n: string) => string;
+  morning: (n: string) => string;
+  night: (n: string) => string;
+  thanks: string;
+  blessing: (family: string) => string;
+  /** The family sorted what they asked for. */
+  needDone: (kind: string, family: string, item: string | null, remind: boolean) => string;
 }
 
 const period = (h: number, words: [string, string, string, string]) => (h < 12 ? words[0] : h < 16 ? words[1] : h < 19 ? words[2] : words[3]);
@@ -132,6 +165,34 @@ const HINGLISH: Strings = {
   voiceReceived: (f) => `Aapki awaaz ${f} ko bhej di ❤️`,
   voiceAsk: (w) => `Aur ${w}? Ek tap mein bata dijiye 👇`,
   voiceFrom: (f) => `${f} ki awaaz 🎤❤️`,
+  voiceInvite: (lead, f) => `${lead}\n\n🎤 ${f} ne aapke liye apni awaaz mein message bheja hai. Sunne ke liye neeche "Suniye" dabaiye 👇`,
+  btnListen: '▶️ Suniye',
+  voiceHelloLead: (n) => `Namaste ${n} 🙏`,
+  voiceReplyLead: (n) => `${n}, aapke voice note ka jawab aaya hai ❤️`,
+  voiceAbove: 'Awaaz upar bhej di hai 👆',
+  toldFamily: (f) => `${f} ko bata diya hai ❤️`,
+  passedOn: (f) => `${f} ko bhej diya ❤️`,
+  snoozed: (when) => `Theek hai, ${when} phir yaad dila dungi ❤️`,
+  when: (d, now) => `${d.hasSame(now, 'day') ? 'aaj' : d.hasSame(now.plus({ days: 1 }), 'day') ? 'kal' : `${d.toFormat('d LLL')} ko`} ${HINGLISH.time(d)}`,
+  apptKnown: (when, title, remind) => `Haan, ${when} ${title} ke paas jaana hai 🗓️${remind ? ' Main yaad dila dungi ❤️' : ''}`,
+  nextAppt: (when, title, place) => `Agla appointment: ${title}, ${when}${place} 🗓️`,
+  noAppt: 'Abhi koi doctor ka appointment note nahi hai 🙂',
+  todayHead: (a) => (a === 'medicine' ? 'Aaj ki dawa:' : 'Aaj ke reminders:'),
+  nothingToday: (a) => (a === 'medicine' ? 'Aaj koi dawa ka reminder nahi hai 🙂' : 'Aaj koi reminder nahi hai 🙂'),
+  stateNotYet: '(abhi nahi)',
+  hello: (n) => `Namaste ${n} 🙏`,
+  morning: (n) => `Good morning ${n} 🌞`,
+  night: (n) => `Good night ${n} 🌙❤️`,
+  thanks: '❤️🙏',
+  blessing: (f) => `${f} ko bata diya ❤️🙏`,
+  needDone: (k, f, item, remind) =>
+    ({
+      MEDICINE: `${f} ne aapki dawa${item ? ` (${item})` : ''} ka intezaam kar diya hai ❤️`,
+      BUY: `${f} ne ${item ?? 'aapke saaman'} ka intezaam kar diya hai ❤️`,
+      FIX: `${f} ne ${item ?? 'usse'} theek karwane ka intezaam kar diya hai ❤️`,
+      BILL: `${f} ne ${item ?? 'bill'} ka kaam kar diya hai ❤️`,
+      DOCTOR: `${f} ne doctor ka appointment note kar liya hai 🗓️${remind ? ' Main ek din pehle yaad dila dungi ❤️' : ''}`,
+    })[k] ?? `${f} ne dekh liya hai ❤️`,
 };
 
 const HINDI: Strings = {
@@ -188,6 +249,34 @@ const HINDI: Strings = {
   voiceReceived: (f) => `आपकी आवाज़ ${f} को भेज दी ❤️`,
   voiceAsk: (w) => `और ${w}? एक टैप में बता दीजिए 👇`,
   voiceFrom: (f) => `${f} की आवाज़ 🎤❤️`,
+  voiceInvite: (lead, f) => `${lead}\n\n🎤 ${f} ने आपके लिए अपनी आवाज़ में संदेश भेजा है। सुनने के लिए नीचे "सुनिए" दबाइए 👇`,
+  btnListen: '▶️ सुनिए',
+  voiceHelloLead: (n) => `नमस्ते ${n} 🙏`,
+  voiceReplyLead: (n) => `${n}, आपके वॉइस नोट का जवाब आया है ❤️`,
+  voiceAbove: 'आवाज़ ऊपर भेज दी है 👆',
+  toldFamily: (f) => `${f} को बता दिया है ❤️`,
+  passedOn: (f) => `${f} को भेज दिया ❤️`,
+  snoozed: (when) => `ठीक है, ${when} फिर याद दिला दूँगी ❤️`,
+  when: (d, now) => `${d.hasSame(now, 'day') ? 'आज' : d.hasSame(now.plus({ days: 1 }), 'day') ? 'कल' : `${d.setLocale('hi').toFormat('d LLLL')} को`} ${HINDI.time(d)}`,
+  apptKnown: (when, title, remind) => `जी, ${when} ${title} के पास जाना है 🗓️${remind ? ' मैं याद दिला दूँगी ❤️' : ''}`,
+  nextAppt: (when, title, place) => `अगला अपॉइंटमेंट: ${title}, ${when}${place} 🗓️`,
+  noAppt: 'अभी कोई डॉक्टर का अपॉइंटमेंट नोट नहीं है 🙂',
+  todayHead: (a) => (a === 'medicine' ? 'आज की दवा:' : 'आज के रिमाइंडर:'),
+  nothingToday: (a) => (a === 'medicine' ? 'आज दवा का कोई रिमाइंडर नहीं है 🙂' : 'आज कोई रिमाइंडर नहीं है 🙂'),
+  stateNotYet: '(अभी नहीं)',
+  hello: (n) => `नमस्ते ${n} 🙏`,
+  morning: (n) => `सुप्रभात ${n} 🌞`,
+  night: (n) => `शुभ रात्रि ${n} 🌙❤️`,
+  thanks: '❤️🙏',
+  blessing: (f) => `${f} को बता दिया ❤️🙏`,
+  needDone: (k, f, item, remind) =>
+    ({
+      MEDICINE: `${f} ने आपकी दवा${item ? ` (${item})` : ''} का इंतज़ाम कर दिया है ❤️`,
+      BUY: `${f} ने ${item ?? 'आपके सामान'} का इंतज़ाम कर दिया है ❤️`,
+      FIX: `${f} ने ${item ?? 'उसे'} ठीक करवाने का इंतज़ाम कर दिया है ❤️`,
+      BILL: `${f} ने ${item ?? 'बिल'} का काम कर दिया है ❤️`,
+      DOCTOR: `${f} ने डॉक्टर का अपॉइंटमेंट नोट कर लिया है 🗓️${remind ? ' मैं एक दिन पहले याद दिला दूँगी ❤️' : ''}`,
+    })[k] ?? `${f} ने देख लिया है ❤️`,
 };
 
 const ENGLISH: Strings = {
@@ -244,6 +333,34 @@ const ENGLISH: Strings = {
   voiceReceived: (f) => `I’ve sent your voice note to ${f} ❤️`,
   voiceAsk: (w) => `And ${w}? One tap to let me know 👇`,
   voiceFrom: (f) => `A voice note from ${f} 🎤❤️`,
+  voiceInvite: (lead, f) => `${lead}\n\n🎤 ${f} sent you a message in their own voice. Tap "Listen" below to hear it 👇`,
+  btnListen: '▶️ Listen',
+  voiceHelloLead: (n) => `Hello ${n} ❤️`,
+  voiceReplyLead: (n) => `${n}, a reply to your voice note ❤️`,
+  voiceAbove: 'It’s just above 👆',
+  toldFamily: (f) => `I’ve told ${f} ❤️`,
+  passedOn: (f) => `I’ve sent this to ${f} ❤️`,
+  snoozed: (when) => `Okay, I’ll remind you again at ${when} ❤️`,
+  when: (d, now) => `${d.hasSame(now, 'day') ? 'today' : d.hasSame(now.plus({ days: 1 }), 'day') ? 'tomorrow' : `on ${d.toFormat('ccc d LLL')}`} at ${d.toFormat('h:mm a')}`,
+  apptKnown: (when, title, remind) => `Yes, ${when} you have ${title} 🗓️${remind ? ' I’ll remind you ❤️' : ''}`,
+  nextAppt: (when, title, place) => `Your next appointment: ${title}, ${when}${place} 🗓️`,
+  noAppt: 'No doctor’s appointment is noted right now 🙂',
+  todayHead: (a) => (a === 'medicine' ? 'Today’s medicines:' : 'Today’s reminders:'),
+  nothingToday: (a) => (a === 'medicine' ? 'No medicine reminders today 🙂' : 'No reminders today 🙂'),
+  stateNotYet: '(not yet)',
+  hello: (n) => `Hello ${n} 🙏`,
+  morning: (n) => `Good morning ${n} 🌞`,
+  night: (n) => `Good night ${n} 🌙❤️`,
+  thanks: '❤️🙏',
+  blessing: (f) => `I’ve told ${f} ❤️🙏`,
+  needDone: (k, f, item, remind) =>
+    ({
+      MEDICINE: `${f} has arranged your medicine${item ? ` (${item})` : ''} ❤️`,
+      BUY: `${f} has arranged the ${item ?? 'things you asked for'} ❤️`,
+      FIX: `${f} is getting the ${item ?? 'repair'} sorted ❤️`,
+      BILL: `${f} has taken care of the ${item ?? 'bill'} ❤️`,
+      DOCTOR: `${f} has noted your doctor’s visit 🗓️${remind ? ' I’ll remind you the day before ❤️' : ''}`,
+    })[k] ?? `${f} has seen to it ❤️`,
 };
 
 const STRINGS: Record<Language, Strings> = { HINGLISH, HINDI, ENGLISH };
@@ -256,7 +373,7 @@ type Out = { session: SessionMessage; template: TemplateMessage };
 type RoutineWithMedicine = Routine & { medicine?: Medicine | null };
 
 /** "morning wali dawa (Telma 40, 1 tablet)": the routine's name plus the medicine as entered. */
-function medicineLabel(routine: RoutineWithMedicine): string {
+export function medicineLabel(routine: RoutineWithMedicine): string {
   const m = routine.medicine;
   if (!m) return routine.name;
   const detail = [m.name, m.dose].filter(Boolean).join(', ');
@@ -377,8 +494,51 @@ export function wish(parent: ParentProfile, text: string, family: string): Out {
   };
 }
 
-/** The child's spoken reply to the parent's voice note. */
-export function voiceReply(parent: ParentProfile, family: string): { session: SessionMessage } {
-  // No template: a voice note can only go inside the 24h window, so neither does its caption.
-  return { session: { text: strings(parent.language).voiceFrom(family) } };
+/** What the reminder says, unsigned: the child's own words, or the standard wording. */
+export function reminderLead(parent: ParentProfile, routine: RoutineWithMedicine): string {
+  return routine.message?.trim() || standardReminder(parent, routine, '').session.text;
+}
+
+/**
+ * The child's voice can't go outside WhatsApp's 24h window (no template carries audio), so this
+ * goes instead: the words, and one tap ("▶️ Suniye") to hear the voice. The tap opens the
+ * window and the voice follows (whatsapp/voice.ts).
+ */
+export function voiceInvite(parent: ParentProfile, lead: string, family: string): Out {
+  const t = strings(parent.language);
+  const from = family || 'Family';
+  const buttons = [{ id: payload.listen, title: t.btnListen }];
+  return {
+    session: { text: t.voiceInvite(lead, from), buttons },
+    template: { name: 'child_voice', language: TEMPLATE_LANG[parent.language], params: [lead, from], buttonPayloads: [payload.listen] },
+  };
+}
+
+/** The child's voice, recorded and sent once: a hello, or a reply to the parent's voice note. */
+export function voiceMessage(parent: ParentProfile, family: string, kind: 'hello' | 'reply'): { session: SessionMessage; voiceInvite: Out } {
+  const t = strings(parent.language);
+  const lead = kind === 'reply' ? t.voiceReplyLead(parent.name) : t.voiceHelloLead(parent.name);
+  return { session: { text: t.voiceFrom(family) }, voiceInvite: voiceInvite(parent, lead, family) };
+}
+
+/**
+ * "Aaj ki dawa:" and today's reminders with their times, read back from what the family set up.
+ * Done ones carry a ✅; nothing is judged.
+ */
+export function todayList(parent: ParentProfile, about: 'medicine' | 'today', items: { routine: RoutineWithMedicine; at: DateTime; status?: string }[]): string {
+  const t = strings(parent.language);
+  if (!items.length) return t.nothingToday(about);
+  const line = (i: (typeof items)[number]) => `• ${t.time(i.at)} — ${i.routine.type === 'MEDICINE' ? medicineLabel(i.routine) : i.routine.name}${i.status === 'DONE' ? ' ✅' : i.status === 'NOT_DONE' ? ` ${t.stateNotYet}` : ''}`;
+  return [t.todayHead(about), ...items.map(line)].join('\n');
+}
+
+/**
+ * Told to the parent when the family sorts what they asked for ("Priya ne aapki dawa ka intezaam
+ * kar diya hai"). Outside the 24h window it needs the `child_note` template (child's name, the words).
+ */
+export function needDoneMessage(parent: ParentProfile, family: string, kind: string, item: string | null, remind = true): Out {
+  const t = strings(parent.language);
+  const from = family || 'Family';
+  const text = t.needDone(kind, from, item, remind);
+  return { session: { text }, template: { name: 'child_note', language: TEMPLATE_LANG[parent.language], params: [from, text] } };
 }

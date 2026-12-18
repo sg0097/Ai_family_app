@@ -2,12 +2,13 @@ import type { Medicine, ParentProfile, Routine } from '@prisma/client';
 import { DateTime } from 'luxon';
 import { prisma } from '../lib/db.js';
 import { enqueueOutbound } from '../lib/queues.js';
-import { reminder } from '../conversation/copy.js';
+import { reminder, reminderLead, voiceInvite } from '../conversation/copy.js';
 import { runCareRules } from '../care/rules.js';
 import { HttpError } from '../lib/http.js';
 import { isDueOn } from './schedule.js';
 import { planOf } from '../lib/plan.js';
 import { runSpecialDays } from '../care/specialDays.js';
+import { WAIT_DAYS, expireWaiting } from '../whatsapp/voice.js';
 
 /** Don't send a reminder that is this late (e.g. a routine created at 11:00 for 08:00 starts tomorrow). */
 const STALE_AFTER_MINUTES = 120;
@@ -51,6 +52,8 @@ export async function tick(now: DateTime = DateTime.utc()) {
     include: { routine: { include: { medicine: true } }, parent: true },
   });
   for (const occ of due) await sendReminder(occ.id, occ.parent, occ.routine, now.toJSDate());
+  // The child's voices nobody opened for a week: shown to the child as not reached.
+  await expireWaiting({ before: now.minus({ days: WAIT_DAYS }).toJSDate() });
   const care = await runCareRules(now);
   return { parents: parents.length, sent: due.length, ...care };
 }
@@ -77,7 +80,22 @@ export async function sendReminder(occurrenceId: string, parent: ParentProfile, 
     data: { status: 'SENT', sentAt: at, followUpAt: null, childAlertedAt: null },
   });
   if (claimed.count !== 1) return;
-  await enqueueOutbound({ parentId: parent.id, toPhone: parent.phone, occurrenceId, voiceClipId: routine.voiceClipId ?? undefined, ...reminder(parent, routine, occurrenceId, await signature(parent)) });
+  const family = await signature(parent);
+  const voice = routine.voiceClipId && (await voiceAllowed(parent)) ? routine.voiceClipId : null;
+  await enqueueOutbound({
+    parentId: parent.id,
+    toPhone: parent.phone,
+    occurrenceId,
+    ...reminder(parent, routine, occurrenceId, family),
+    // In the child's voice: if WhatsApp can't carry audio right now, the parent gets the words and a Listen button.
+    ...(voice && { voiceClipId: voice, voiceInvite: voiceInvite(parent, reminderLead(parent, routine), family) }),
+  });
+}
+
+/** Voice is part of Premium (and the trial). After a downgrade, reminders carry on in words only. */
+export async function voiceAllowed(parent: Pick<ParentProfile, 'userId'>) {
+  const owner = await prisma.user.findUnique({ where: { id: parent.userId }, select: { plan: true, planRenewsAt: true, trialEndsAt: true } });
+  return !!owner && planOf(owner).premium;
 }
 
 /** The child's first name that signs every reminder: whoever added the parent. */

@@ -5,6 +5,9 @@ import type { ChatMessage } from '../types';
 
 const HANDLED: Record<string, string> = { RULES: 'read by rules', LLM: 'read by AI', BUTTON: 'button', NONE: 'not understood', VOICE: 'voice note' };
 
+/** "On your list: …" is a to-do (amber); anything told to the family at once is red; the rest is grey. */
+const understoodTone = (u: string) => (/^(On your list|Asked again)/.test(u) ? 'list' : /^(Told you right away|HELP)/.test(u) ? 'told' : '');
+
 interface Props {
   messages: ChatMessage[];
   parentPhone: string;
@@ -44,7 +47,7 @@ export function Chat({ messages, parentPhone, asParent, onTap, height = 520, tim
             <div className={`bubble ${m.direction === 'IN' ? 'parent' : 'system'}`}>
               {toChild && <div style={{ fontSize: '0.72rem', fontWeight: 600, opacity: 0.7 }}>Alert sent to you</div>}
               {m.voiceNote ? <VoicePlay src={`/parent-voice/${m.voiceNote.id}/audio`} seconds={m.voiceNote.seconds} label="Voice note" />
-                : m.kind === 'audio' && m.voiceClipId ? <VoicePlay id={m.voiceClipId} seconds={0} label={m.body} /> : m.body}
+                : m.kind === 'audio' && m.voiceClipId && m.voiceSeconds !== null ? <VoicePlay id={m.voiceClipId} seconds={m.voiceSeconds ?? 0} label={m.body} /> : m.body}
               {m.buttons && m.buttons.length > 0 && (
                 <div className="bb">
                   {m.buttons.map((b) => (
@@ -52,8 +55,13 @@ export function Chat({ messages, parentPhone, asParent, onTap, height = 520, tim
                   ))}
                 </div>
               )}
+              {!asParent && m.direction === 'IN' && m.understood && m.understood.length > 0 && (
+                <div className="understood" aria-label="What happened">
+                  {m.understood.map((u) => <span key={u} className={understoodTone(u)}>{u}</span>)}
+                </div>
+              )}
               <div className="meta">
-                {!asParent && m.direction === 'IN' && m.handledBy && `${HANDLED[m.handledBy] ?? m.handledBy} · `}
+                {!asParent && m.direction === 'IN' && m.handledBy && !m.understood?.length && `${HANDLED[m.handledBy] ?? m.handledBy} · `}
                 {!asParent && m.kind === 'template' && 'template · '}
                 {m.kind === 'dropped' && 'not sent (24h window) · '}
                 {fmtClock(m.createdAt, timeZone)}

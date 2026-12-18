@@ -22,15 +22,17 @@ Rules for the product:
 
 ## Run it
 
-Needs Node 20+, Docker, and optionally [Ollama](https://ollama.com) with `qwen3:8b` (or set `OLLAMA_MODEL`).
+Needs Node 20+, Postgres 16 and Redis (Docker, or installed directly), and optionally [Ollama](https://ollama.com) with `qwen3:8b` (or set `OLLAMA_MODEL`).
 
 ```bash
 npm install
-npm run db:up                         # Postgres :5444, Redis :6391
+npm run db:up                         # with Docker: Postgres :5444, Redis :6391
 cp server/.env.example server/.env    # first time only
 npm run db:migrate
 npm run dev                           # API :4200 + web :5180
 ```
+
+Without Docker: `brew install postgresql@16 redis && brew services start postgresql@16 && brew services start redis`, create a `familycare` role and database, and point `DATABASE_URL` (port 5432) and `REDIS_URL` (port 6379) in `server/.env` at them.
 
 Open http://localhost:5180 for the landing page, then create an account. In dev (`WHATSAPP_PROVIDER=fake`):
 
@@ -52,7 +54,7 @@ The parent page answers one question first: **is she okay today, and do I need t
 
 The status wording lives in one place (`web/src/status.ts`) so the family page and the parent page always agree.
 
-**What to do** (`insights/suggest.ts`, Today). Up to four next steps for the child, each with one button, from fixed rules over what the parent said this week: call when they said "not good" or went quiet; tell the doctor about a pain mentioned on 2+ days (or ask about it if no visit is booked); order tablets running out; ask for a reading not sent in a while (Remind now); try another time for a reminder that keeps getting no reply; add your voice to a medicine often answered "not yet"; take the report to a visit in the next 3 days; listen to new voice notes; a birthday coming up; a midday water reminder when water is below the family's own goal. Things the family can do, never medical advice and never a judgement of a reading. Hidden suggestions are remembered in the browser.
+**What to do** (`insights/suggest.ts`, Today). Up to four next steps for the child, each with one button, from fixed rules over what the parent said this week: call when they said "not good" or went quiet; tell the doctor about a pain mentioned on 2+ days (or ask about it if no visit is booked); order tablets running out; ask for a reading not sent in a while (Remind now); try another time for a reminder that keeps getting no reply; add your voice to a medicine often answered "not yet"; take the report to a visit in the next 3 days; listen to new voice notes; call when your voice note has waited 12 hours without being heard; a birthday coming up; a midday water reminder when water is below the family's own goal. Things the family can do, never medical advice and never a judgement of a reading. Hidden suggestions are remembered in the browser.
 
 **Weekly report** (`insights/report.ts`). Built only from the records, with no AI, so nothing is invented. Readings are listed, never judged. Mid-week it compares with the *same days* of last week, so a Wednesday never reads as "fewer than last week". Every Sunday from 7 PM (parent's time), the child gets "Mummy's weekly report is ready" (bell + WhatsApp).
 
@@ -119,15 +121,26 @@ The look is deliberate, so new screens should follow it (tokens at the top of `w
 
 ## Voice, check-ins, memory and plans
 
-- **Voice notes:** the child records up to a minute in the browser (Care → Your voice). A clip can play with any reminder, sent just before the text, or go with a check-in. Audio can only go inside WhatsApp's 24-hour window, so outside it the reminder goes as text only. Clips are stored in Postgres (≤ 1 MB each, 20 per parent); move them to object storage if that grows. Chrome's WebM is converted to OGG/Opus (ffmpeg, `lib/audio.ts`) before it goes to WhatsApp.
-- **The parent's voice notes:** when the parent answers on WhatsApp by speaking, the worker downloads the audio, keeps an MP3 copy (plays in every browser, length read from its size) and shows it on Today under "From Mummy" (`ParentVoiceNote`). Nothing transcribes or interprets it: v1 has no AI, so the family listens. The child gets a 🎤 notification. If a medicine or walk reminder is open, the parent's reply also offers the usual ✅/❌ buttons, so the day still adds up. Hearing the parent is free on every plan.
-- **Replying in your voice:** Today → "Reply in your voice" records and sends straight to the parent's WhatsApp (Premium, like all child voice). WhatsApp only carries audio inside the 24-hour window, so the button is offered only then; the API refuses otherwise instead of silently sending text. Replies are kept as `VoiceClip` rows with `kind = 'reply'`, outside the 20-clip library.
-- **Special days** (Care → Special days, `care/specialDays.ts`): birthdays, anniversaries or any yearly date. The child is notified from 6 PM the evening before and on the day; an optional wish goes to the parent at 8 AM on the day, signed with the child's name, once a year (`lastSentYear`). 29 February is kept on the 28th in other years. Outside the 24h window the wish needs the `child_wish` template.
-- **Simulator:** the 🎤 button in "Parent's phone" records a voice note as the parent (`/dev/inbound-voice`).
+- **Voice notes:** the child records up to a minute in the browser: in Care → Your voice, or right inside a reminder ("Record it in your voice", also while adding one). A clip plays with a reminder, just before the text. Clips are stored in Postgres (≤ 1 MB each, 20 in the library per parent); move them to object storage if that grows. Chrome's WebM is converted to OGG/Opus (ffmpeg, `lib/audio.ts`) before it goes to WhatsApp. Voice is Premium (and the trial); after a downgrade reminders carry on in words only.
+- **The voice is never dropped** (`whatsapp/voice.ts`). WhatsApp only carries audio within 24 hours of the parent's last message, and no template can hold audio. Outside that window the parent gets the words plus one button, "▶️ Suniye" (template `child_voice`), and the voice waits (`VoiceWaiting`). Tapping it, or writing anything, opens the window: the voice goes, followed by the reminder's question with its ✅/❌ buttons if it's still unanswered. Typing "suno" works too. A reminder's voice isn't pushed after that reminder is already answered (it waits for the tap instead), nothing follows HELP or a serious mention, and anything unheard after 7 days, or after STOP, is given up. The child sees each voice as *Waiting for Mummy to tap ▶*, *Sent*, *Delivered*, *Seen* (WhatsApp's read receipt) or *Didn't reach Mummy*, and "What to do" suggests a call once one has waited 12 hours.
+- **The parent's voice notes:** when the parent answers on WhatsApp by speaking, the worker downloads the audio, keeps an MP3 copy (plays in every browser, length read from its size) and shows it on Today under "Voices" (`ParentVoiceNote`). Nothing transcribes or interprets it: v1 has no AI, so the family listens. The child gets a 🎤 notification. If a medicine or walk reminder is open, the parent's reply also offers the usual ✅/❌ buttons, so the day still adds up. Hearing the parent is free on every plan.
+- **Keeping their voice:** History → Voices lists every voice note both ways, by day. Each of the parent's can be saved to the device ("Mummy 12 Dec 2026, 8.14 PM.mp3").
+- **Your voice, any time:** Today → Voices ("Reply in your voice" / "Send your voice") and Say hi → "Say it in your voice" record and send straight to the parent (Premium, like all child voice). Inside the 24h window it goes at once; outside it, it waits for the ▶️ tap as above. These are `VoiceClip` rows with `kind = 'reply'` or `'hello'`, outside the 20-clip library.
+- **Special days** (Care → Special days, `care/specialDays.ts`): birthdays, anniversaries or any yearly date. The child is notified from 6 PM the evening before and on the day; an optional wish goes to the parent at 8 AM on the day, signed with the child's name, once a year (`lastSentYear`), and it can carry the child's voice (`kind = 'wish'`, deleted with the day or when replaced). 29 February is kept on the 28th in other years. Outside the 24h window the wish needs the `child_wish` template, or `child_voice` when it has a voice.
+- **Simulator:** the 🎤 button in "Parent's phone" records a voice note as the parent (`/dev/inbound-voice`). "Close 24h window" pretends the parent last wrote a day ago, to try the ▶️ Suniye path without waiting.
 - **Check-ins:** "Check in" on Today sends a short note from the child, with three one-tap answers (good, okay, not so good). The answer is stored as how they felt, and the family is told. At most 5 a day.
 - **Memory:** a deterministic worker (`care/memory.ts`, no AI) looks for patterns over 30 days: a symptom on 3 or more days, not feeling good on 3 or more days, the same words with a routine ("after breakfast"), and replies that usually come well after the reminder time. Each pattern carries its evidence. The family keeps or dismisses it, and dismissed ones never come back. Kept ones are given to Ask as facts.
-- **Plans:** 7-day free trial with everything open (reminders stop when it ends unless the account pays). **Basic ₹100 per parent a month:** reminders in your words signed by you, one-tap replies, Today, the evening "4 of 5 done" note, HELP, medicines and refills, doctor visit reminders, this week's report, 2 weeks of history. **Premium ₹149 per parent a month:** adds reminders in your own voice, "Say hi", brothers and sisters sharing, the doctor visit report and full history. Premium features follow the plan of whoever added the parent. Payments aren't connected yet: in demo/dev, choosing a plan is simulated, and in live it says payments are coming (Razorpay is next).
+- **Plans:** 7-day free trial with everything open (reminders stop when it ends unless the account pays). **Basic ₹100 per parent a month:** reminders in your words signed by you, one-tap replies, Today, the evening "4 of 5 done" note, HELP, medicines and refills, doctor visit reminders, this week's report, 2 weeks of history. **Premium ₹149 per parent a month:** adds reminders in your own voice, "Say hi", brothers and sisters sharing, the doctor visit report and full history. Premium features follow the plan of whoever added the parent. With Razorpay keys set, the plan page opens Razorpay Checkout (UPI, cards); without them, demo/dev simulates choosing a plan and live says payments are coming.
 - **1 PM summary:** for people who turn it on (Family dashboard → alerts), a WhatsApp note at 1 PM parent time with what's done so far and what's still waiting.
+
+## What the assistant understands (no AI)
+
+`conversation/asks.ts` reads what the parent writes in Hinglish, Hindi or English and does the work, so the child only has to tap:
+
+- **Handles it itself:** readings, done / not yet, "baad mein le lungi" (asks again later that day, `snoozedUntil`), "aaj kaunsi dawa leni hai?" (today's list), "doctor kab hai?" (next visit), greetings (said back, "Radhe Radhe 🙏" mirrored).
+- **Turns asks into one-tap to-dos** (`Need`, shown on Today → What to do, most pressing first): medicine ran out or running low, things to buy, fix or pay, a doctor's visit with its day and time, "call karna", "kab aaoge", missing you, help (urgent: everyone is told at once). Asking again counts up instead of adding a duplicate.
+- **Tells the parent when it's sorted:** "Done · tell Mummy" sends "Priya ne aapki dawa (Telma 40) ka intezaam kar diya hai ❤️" (template `child_note` outside 24h). "Add the visit" opens the appointment prefilled with what she said.
+- **Never "samajh nahi aaya":** anything it doesn't recognise is passed on to the child ("Priya ko bhej diya ❤️"). Under each of the parent's messages the child sees what was done with it ("On your list: Order more Telma 40", "BP 138/85 saved").
 
 ## Safety and privacy rules
 
@@ -157,13 +170,13 @@ For real parents: set `APP_MODE=live`, `WHATSAPP_PROVIDER=meta` and the `META_*`
 
 1. Create a WhatsApp Business app in Meta, then set `WHATSAPP_PROVIDER=meta` and the `META_*` vars.
 2. Point the webhook to `https://<host>/api/webhooks/whatsapp` (signature-verified with `META_APP_SECRET`).
-3. Get these templates approved, in each language you offer (`en` for Hinglish, `hi`, `en_GB`): `consent_request`, `routine_confirm`, `routine_followup`, `reading_request`, `wellbeing_check`, `appointment_reminder`, `child_update`, `child_checkin`, `child_reminder`, `child_wish` (params: child's name, the wish). Reminder and follow-up templates take the child's first name as their last parameter (the signature). Parameters and buttons are listed in `server/src/conversation/copy.ts`.
+3. Get these templates approved, in each language you offer (`en` for Hinglish, `hi`, `en_GB`): `consent_request`, `routine_confirm`, `routine_followup`, `reading_request`, `wellbeing_check`, `appointment_reminder`, `child_update`, `child_checkin`, `child_reminder`, `child_wish` (params: child's name, the wish), `child_note` (params: child's name, the words), `child_voice` (params: the words, the child's name; one quick-reply button "▶️ Suniye" / "▶️ सुनिए" / "▶️ Listen" with payload `voice:listen`). Reminder and follow-up templates take the child's first name as their last parameter (the signature). Parameters and buttons are listed in `server/src/conversation/copy.ts`; line breaks in parameters are flattened before sending, since WhatsApp rejects them.
 
 In production, run the API and workers separately with `ROLE=api` / `ROLE=worker`.
 
 ## Not built yet
 
-LLM-written summaries, real payments (Razorpay), and real WhatsApp (the Meta adapter has never run against Meta). Phone simulator stays until real WhatsApp is connected.
+LLM-written summaries. Real WhatsApp and Razorpay are written but have never run against the live services; they need your accounts (see the launch checklist). The Meta voice paths (`sendAudio`, `downloadMedia`, the `child_voice` button) are untested against real Meta. Phone simulator stays until real WhatsApp is connected.
 
 
 ## Launch checklist
@@ -179,7 +192,7 @@ Everything below the line "Code" is built and tested; the rest needs your accoun
 - Privacy and Terms pages, consent line at signup.
 
 **You (needs your accounts)**
-1. **Meta WhatsApp:** business account, a number, and approved templates (in each language you offer: Hinglish/Hindi/English): `consent_request`, `routine_confirm`, `child_reminder`, `routine_followup`, `reading_request`, `wellbeing_check`, `appointment_reminder`, `child_checkin`, `child_wish`, and `child_update` (for the child's evening note). Subscribe the webhook to audio messages too: the parent's voice notes arrive as `type: audio` and are fetched with `downloadMedia` (never yet run against real Meta). Wording lives in `server/src/conversation/copy.ts`. Set `WHATSAPP_PROVIDER=meta`, `META_ACCESS_TOKEN`, `META_PHONE_NUMBER_ID`, `META_APP_SECRET`, `META_VERIFY_TOKEN`; point the webhook at `/api/webhooks/whatsapp`.
+1. **Meta WhatsApp:** business account, a number, and approved templates (in each language you offer: Hinglish/Hindi/English): `consent_request`, `routine_confirm`, `child_reminder`, `routine_followup`, `reading_request`, `wellbeing_check`, `appointment_reminder`, `child_checkin`, `child_wish`, `child_note` ("sorted" messages), `child_voice` (the ▶️ Suniye invite when audio can't go yet), and `child_update` (for the child's evening note). Subscribe the webhook to audio messages too: the parent's voice notes arrive as `type: audio` and are fetched with `downloadMedia` (never yet run against real Meta). Wording lives in `server/src/conversation/copy.ts`. Set `WHATSAPP_PROVIDER=meta`, `META_ACCESS_TOKEN`, `META_PHONE_NUMBER_ID`, `META_APP_SECRET`, `META_VERIFY_TOKEN`; point the webhook at `/api/webhooks/whatsapp`.
 2. **Razorpay:** a live account, then set `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET`; add a webhook to `/api/webhooks/razorpay` for `payment.captured` and `payment.failed`.
 3. **Email:** a Resend key and a verified sender domain (`EMAIL_PROVIDER=resend`, `RESEND_API_KEY`, `EMAIL_FROM`).
 4. **Support address:** replace `SUPPORT_EMAIL` in `web/src/pages/Legal.tsx`, and have the Terms and Privacy read by someone qualified.

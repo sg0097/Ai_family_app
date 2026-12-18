@@ -1,9 +1,9 @@
 import type { ParentProfile, SpecialDay } from '@prisma/client';
 import { DateTime } from 'luxon';
-import { wish } from '../conversation/copy.js';
+import { voiceInvite, wish } from '../conversation/copy.js';
 import { prisma } from '../lib/db.js';
 import { enqueueOutbound } from '../lib/queues.js';
-import { signature } from '../routines/scheduler.js';
+import { signature, voiceAllowed } from '../routines/scheduler.js';
 import { notifyChild } from './notify.js';
 
 /** The child hears about it the evening before, from this hour (parent's time). */
@@ -34,7 +34,9 @@ export async function runSpecialDays(parent: ParentProfile, now: DateTime) {
         parentId: parent.id,
         kind: 'SPECIAL_DAY',
         title: `${emoji} Tomorrow: ${sd.label}`,
-        body: sd.wish ? `Your wish goes to ${parent.name} at ${WISH_HOUR}:00 AM, signed by you. A call would make the day.` : `A call or a voice note in the morning would make the day.`,
+        body: sd.wish
+          ? `Your wish${sd.voiceClipId ? ', in your voice,' : ''} goes to ${parent.name} at ${WISH_HOUR}:00 AM, signed by you. A call would make the day.`
+          : `A call or a voice note in the morning would make the day.`,
         dedupeKey: `special:${sd.id}:${tomorrow.year}:eve`,
       });
     }
@@ -47,7 +49,13 @@ export async function runSpecialDays(parent: ParentProfile, now: DateTime) {
           data: { lastSentYear: local.year },
         });
         if (claimed.count === 1) {
-          await enqueueOutbound({ parentId: parent.id, toPhone: parent.phone, ...wish(parent, sd.wish, await signature(parent)) });
+          const family = await signature(parent);
+          await enqueueOutbound({
+            parentId: parent.id,
+            toPhone: parent.phone,
+            ...wish(parent, sd.wish, family),
+            ...(sd.voiceClipId && (await voiceAllowed(parent)) && { voiceClipId: sd.voiceClipId, voiceInvite: voiceInvite(parent, sd.wish, family) }),
+          });
           sent = true;
         }
       }

@@ -106,7 +106,7 @@ export function TodayPage() {
         alertId={today.alerts[0]?.id} onAck={reload} onOpen={(i) => { setSelected(today.date); setOpen(i); }}
         sayHi={consented ? <SayHi parentId={id} parentName={p.name} onSent={() => setSentCheckIns((n) => n + 1)} /> : undefined} />
 
-      {consented && <WhatToDo parentId={id} name={p.name} phone={p.phone} notify={show}
+      {consented && <WhatToDo parentId={id} name={p.name} phone={p.phone} timeZone={p.timezone} needs={today.needs ?? []} onChanged={reload} notify={show}
         onAdd={(type, time) => setDialog({ start: { ...blankReminder(type), timeOfDay: time, name: type === 'WATER' ? 'dopahar ka paani' : '' } })} />}
 
       {hasReminders && <Kpis parentId={id} today={today} />}

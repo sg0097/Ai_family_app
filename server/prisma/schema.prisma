@@ -35,6 +35,7 @@ model User {
   checkIns       CheckIn[]
   payments       Payment[]
   suspended      Boolean         @default(false)
+  needsDone      Need[]
 }
 
 enum Plan {
@@ -121,6 +122,8 @@ model ParentProfile {
   checkIns        CheckIn[]
   memories        Memory[]
   specialDays     SpecialDay[]
+  voiceWaiting    VoiceWaiting[]
+  needs           Need[]
 }
 
 enum Language {
@@ -146,6 +149,7 @@ model Medicine {
   active          Boolean       @default(true)
   createdAt       DateTime      @default(now())
   routines        Routine[]
+  needs           Need[]
 }
 
 enum AppointmentStatus {
@@ -249,6 +253,7 @@ model RoutineOccurrence {
   followUpAt     DateTime? // when the follow-up nudge went to the parent
   childAlertedAt DateTime? // when the child was told it wasn't done
   note           String? // "after breakfast"
+  snoozedUntil   DateTime? // the parent said "remind me later": asked again at this time
   events         HealthEvent[]
 
   @@unique([routineId, localDate])
@@ -263,25 +268,26 @@ enum Direction {
 
 // Every WhatsApp message in either direction. The conversation log.
 model Message {
-  id           String         @id @default(cuid())
-  parentId     String?
-  parent       ParentProfile? @relation(fields: [parentId], references: [id], onDelete: Cascade)
-  direction    Direction
-  toPhone      String?
-  body         String
-  kind         String // text | button | session | template | dropped
-  buttons      Json? // [{id,title}] offered on outbound messages
-  payload      String? // button id the parent tapped
-  waMessageId  String?        @unique // dedupe for webhook retries
-  handledBy    String? // RULES | LLM | BUTTON | NONE
-  occurrenceId String?
-  voiceClipId  String? // an audio message: which clip was sent
-  mediaId      String? // the parent sent a voice note: WhatsApp's media id, fetched by the worker
-  voiceNote    ParentVoiceNote?
+  id             String           @id @default(cuid())
+  parentId       String?
+  parent         ParentProfile?   @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  direction      Direction
+  toPhone        String?
+  body           String
+  kind           String // text | button | session | template | dropped
+  buttons        Json? // [{id,title}] offered on outbound messages
+  payload        String? // button id the parent tapped
+  waMessageId    String?          @unique // dedupe for webhook retries
+  handledBy      String? // RULES | LLM | BUTTON | NONE
+  occurrenceId   String?
+  voiceClipId    String? // an audio message: which clip was sent
+  mediaId        String? // the parent sent a voice note: WhatsApp's media id, fetched by the worker
+  voiceNote      ParentVoiceNote?
   deliveryStatus String? // sent | delivered | read | failed (from WhatsApp's receipts)
   failureReason  String?
-  createdAt    DateTime       @default(now())
-  events       HealthEvent[]
+  understood     Json? // what the assistant took from it and did, for the child: ["BP 138/85 saved", ...]
+  createdAt      DateTime         @default(now())
+  events         HealthEvent[]
 
   @@index([parentId, createdAt])
 }
@@ -360,19 +366,45 @@ model Notification {
 // A short recording in the child's own voice, sent to the parent with reminders or on its own.
 // Kept in Postgres while clips are small (≤ 1 MB); object storage is the place once they grow.
 model VoiceClip {
-  id        String        @id @default(cuid())
-  parentId  String
-  parent    ParentProfile @relation(fields: [parentId], references: [id], onDelete: Cascade)
-  authorId  String
-  author    User          @relation(fields: [authorId], references: [id], onDelete: Cascade)
-  label     String // "Good morning, Mummy"
-  kind      String        @default("library") // library | reply (a one-off answer to the parent's voice note)
-  mime      String
-  data      Bytes
-  seconds   Int
-  createdAt DateTime      @default(now())
-  routines  Routine[]
-  checkIns  CheckIn[]
+  id          String         @id @default(cuid())
+  parentId    String
+  parent      ParentProfile  @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  authorId    String
+  author      User           @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  label       String // "Good morning, Mummy"
+  // library: saved to play with reminders and check-ins. reply / hello: recorded and sent once.
+  // wish: goes with a birthday or anniversary wish.
+  kind        String         @default("library")
+  mime        String
+  data        Bytes
+  seconds     Int
+  createdAt   DateTime       @default(now())
+  routines    Routine[]
+  checkIns    CheckIn[]
+  waiting     VoiceWaiting[]
+  specialDays SpecialDay[]
+}
+
+// The child's voice when WhatsApp can't carry it yet. Audio only goes within 24 hours of the
+// parent's last message, so outside that the parent gets a short "Priya sent you a voice
+// message, tap Suno" instead, and the voice waits here. It goes the moment the parent taps
+// Suno or writes, and is never dropped silently.
+model VoiceWaiting {
+  id           String        @id @default(cuid())
+  parentId     String
+  parent       ParentProfile @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  voiceClipId  String
+  voiceClip    VoiceClip     @relation(fields: [voiceClipId], references: [id], onDelete: Cascade)
+  // What it came with: the reminder or check-in whose question follows the voice, if still open.
+  occurrenceId String?
+  checkInId    String?
+  // The message that follows the voice once it plays (a question with one-tap buttons).
+  then         Json?
+  status       String        @default("waiting") // waiting | sent | expired
+  createdAt    DateTime      @default(now())
+  sentAt       DateTime?
+
+  @@index([parentId, status])
 }
 
 // The child asking "how are you?" in the middle of the day, with one-tap answers.
@@ -455,16 +487,46 @@ model ParentVoiceNote {
 // Birthdays and anniversaries: the child is reminded the day before and on the day, and can
 // have a wish signed with their name sent to the parent that morning.
 model SpecialDay {
-  id        String        @id @default(cuid())
-  parentId  String
-  parent    ParentProfile @relation(fields: [parentId], references: [id], onDelete: Cascade)
-  kind      String // BIRTHDAY | ANNIVERSARY | OTHER
-  label     String // "Mummy's birthday"
-  month     Int // 1-12
-  day       Int // 1-31
-  wish      String? // sent to the parent at 8 AM on the day, signed; null = only remind the child
+  id           String        @id @default(cuid())
+  parentId     String
+  parent       ParentProfile @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  kind         String // BIRTHDAY | ANNIVERSARY | OTHER
+  label        String // "Mummy's birthday"
+  month        Int // 1-12
+  day          Int // 1-31
+  wish         String? // sent to the parent at 8 AM on the day, signed; null = only remind the child
+  // The wish in the child's own voice, sent with it.
+  voiceClipId  String?
+  voiceClip    VoiceClip?    @relation(fields: [voiceClipId], references: [id], onDelete: SetNull)
   lastSentYear Int? // the wish went this year
-  createdAt DateTime      @default(now())
+  createdAt    DateTime      @default(now())
 
   @@index([parentId])
+}
+
+/// Something the parent asked for in their own words ("dawa khatam ho gayi", "beta call karna"),
+/// kept as a to-do for the family until someone sorts it. Found by fixed rules (conversation/asks.ts).
+model Need {
+  id            String        @id @default(cuid())
+  parentId      String
+  parent        ParentProfile @relation(fields: [parentId], references: [id], onDelete: Cascade)
+  kind          String // MEDICINE | BUY | FIX | BILL | DOCTOR | VISITED | HELP | CALL | VISIT | MISSING
+  title         String // what the family reads: "Telma 40 has run out"
+  quote         String // the parent's own words, latest mention
+  item          String? // the thing, in the parent's words ("doodh"), for the message back to them
+  messageId     String?
+  medicineId    String?
+  medicine      Medicine?     @relation(fields: [medicineId], references: [id], onDelete: SetNull)
+  at            DateTime? // a doctor's visit she mentioned, if she said when
+  status        String        @default("open") // open | done | dismissed
+  doneById      String?
+  doneBy        User?         @relation(fields: [doneById], references: [id], onDelete: SetNull)
+  doneAt        DateTime?
+  toldParentAt  DateTime? // "Priya has arranged it" went to the parent
+  appointmentId String? // the visit the family added from it
+  mentions      Int           @default(1) // asked again while still open
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  @@index([parentId, status])
 }

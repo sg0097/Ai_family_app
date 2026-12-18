@@ -50,7 +50,7 @@ export class MetaWhatsApp implements WhatsAppProvider {
   async sendTemplate(to: string, tpl: TemplateMessage) {
     const components: unknown[] = [];
     if (tpl.params.length) {
-      components.push({ type: 'body', parameters: tpl.params.map((text) => ({ type: 'text', text })) });
+      components.push({ type: 'body', parameters: tpl.params.map((text) => ({ type: 'text', text: templateParam(text) })) });
     }
     tpl.buttonPayloads?.forEach((payload, index) => {
       components.push({ type: 'button', sub_type: 'quick_reply', index: String(index), parameters: [{ type: 'payload', payload }] });
@@ -74,6 +74,9 @@ export class MetaWhatsApp implements WhatsAppProvider {
     return json.messages[0].id;
   }
 }
+
+/** WhatsApp rejects template parameters with line breaks, tabs or more than 4 spaces in a row. */
+export const templateParam = (text: string) => text.replace(/\s*[\r\n\t]+\s*/g, ' ').replace(/ {5,}/g, '    ').trim() || '-';
 
 export function verifyMetaSignature(rawBody: string, header: string | undefined): boolean {
   if (!env.META_APP_SECRET) return false;

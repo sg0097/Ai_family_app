@@ -62,6 +62,8 @@ export function PhoneDrawer({ parentId, parentName, parentPhone, timeZone, onCha
       </div>
       <div className="tools">
         <button className="btn ghost sm" disabled={busy} onClick={() => run(() => api('/dev/tick', { method: 'POST' }))}>Run scheduler</button>
+        <button className="btn ghost sm" disabled={busy} title={`Pretend ${parentName} last wrote a day ago. WhatsApp then can’t carry your voice, so ${parentName} gets a ▶️ button first.`}
+          onClick={() => run(() => api('/dev/close-window', { body: { parentId } }))}>Close 24h window</button>
         <select
           className="input"
           aria-label="Send a reminder now"

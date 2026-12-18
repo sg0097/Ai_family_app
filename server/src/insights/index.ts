@@ -60,10 +60,12 @@ export async function todayView(parentId: string) {
     if (e) lastByType.set(type, e);
   }
   const lastWeight = await prisma.healthEvent.findFirst({ where: { parentId, type: 'WEIGHT' }, orderBy: { occurredAt: 'desc' } });
-  const [appointments, medicines, pinnedNotes] = await Promise.all([
+  const [appointments, medicines, pinnedNotes, needs] = await Promise.all([
     prisma.appointment.findMany({ where: { parentId, status: 'UPCOMING', at: { gte: now.startOf('day').toJSDate(), lte: now.plus({ days: 7 }).endOf('day').toJSDate() } }, orderBy: { at: 'asc' } }),
     prisma.medicine.findMany({ where: { parentId, active: true, pillsLeft: { not: null } }, include: { routines: true } }),
     prisma.careNote.findMany({ where: { parentId, pinned: true }, orderBy: { createdAt: 'desc' }, take: 3, include: { author: { select: { name: true } } } }),
+    // What they asked for and nobody has sorted yet (conversation/asks.ts).
+    prisma.need.findMany({ where: { parentId, status: 'open' }, orderBy: { updatedAt: 'desc' }, take: 12 }),
   ]);
   const localDay = (d: Date) => DateTime.fromJSDate(d).setZone(zone).toISODate()!;
   const daysSince = (d: Date) => Math.floor(now.startOf('day').diff(DateTime.fromJSDate(d).setZone(zone).startOf('day'), 'days').days);
@@ -119,6 +121,7 @@ export async function todayView(parentId: string) {
     }
   }
   for (const m of medicines) {
+    if (needs.some((n) => n.medicineId === m.id)) continue; // they asked already: it's on the list
     const left = daysLeft(m, m.routines);
     if (left != null && left <= m.refillAlertDays) attention.push({ kind: 'refill', text: left === 0 ? `${m.name} has run out` : `${m.name}: about ${left} day${left === 1 ? '' : 's'} of tablets left` });
   }
@@ -139,6 +142,7 @@ export async function todayView(parentId: string) {
     urgent: urgent.map((u) => ({ text: u.title, at: u.createdAt })),
     appointments: appointments.map((a) => ({ id: a.id, title: a.title, place: a.place, at: a.at })),
     pinnedNotes: pinnedNotes.map((n) => ({ id: n.id, text: n.text, author: n.author?.name ?? null })),
+    needs: needs.map((n) => ({ id: n.id, kind: n.kind, title: n.title, quote: n.quote, item: n.item, medicineId: n.medicineId, at: n.at, mentions: n.mentions, createdAt: n.createdAt, updatedAt: n.updatedAt })),
     // The most recent of each reading, whenever it was, shown as sent (never judged).
     latestReadings: {
       bp: lastByType.get('BP') ? { value: fmtEvent(lastByType.get('BP')!), at: lastByType.get('BP')!.occurredAt } : null,

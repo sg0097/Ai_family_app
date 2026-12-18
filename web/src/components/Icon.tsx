@@ -45,6 +45,11 @@ const PATHS: Record<string, string> = {
   gift: 'M3 8h18v4H3z M5 12v9h14v-9 M12 8v13 M12 8c-1.5-3-5-4.5-5.5-2S9.5 8 12 8z M12 8c1.5-3 5-4.5 5.5-2S14.5 8 12 8z',
   stop: 'M7 7h10v10H7z',
   trash: 'M4 7h16 M10 11v6 M14 11v6 M6 7l1 13h10l1-13 M9 7V4h6v3',
+  download: 'M12 4v11 M7 10l5 5 5-5 M5 20h14',
+  bag: 'M5 8h14l-1 12H6z M9 8V7a3 3 0 0 1 6 0v1',
+  tool: 'M14.7 6.3a4 4 0 0 0-5.3 5.3L4 17l3 3 5.4-5.4a4 4 0 0 0 5.3-5.3l-2.6 2.6-2.3-.7-.7-2.3z',
+  receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2z M9 8h6 M9 12h6',
+  inbox: 'M3 13l3-8h12l3 8v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z M3 13h5l1 3h6l1-3h5',
   memory: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2',
   hand: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 8v5 M12 16h.01',
 };

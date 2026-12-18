@@ -2,17 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { api, ApiError, getToken } from '../api';
 import { useApi } from '../hooks';
-import type { VoiceClip } from '../types';
-import { Icon } from './Icon';
+import type { SentVoice, VoiceClip } from '../types';
+import { Icon, type IconName } from './Icon';
 
 // The child's own voice, recorded in the browser and played to the parent on WhatsApp.
 
 const MAX_SECONDS = 60;
-// WhatsApp takes MP4/AAC and OGG/Opus. Chrome records WebM, which plays here but needs converting before a live WhatsApp send (see README).
+// WhatsApp takes MP4/AAC and OGG/Opus. Chrome records WebM; the server converts it before sending.
 const MIME_PREFERENCE = ['audio/mp4', 'audio/ogg;codecs=opus', 'audio/webm;codecs=opus', 'audio/webm'];
 const pickMime = () => (typeof MediaRecorder === 'undefined' ? null : MIME_PREFERENCE.find((m) => MediaRecorder.isTypeSupported(m)) ?? '');
 
-const fmtSecs = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
+export const fmtSecs = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
 /** Audio needs the sign-in header, so it's fetched as a blob instead of pointing <audio> at the URL. */
 function useClipUrl(path: string | null) {
@@ -34,7 +34,40 @@ function useClipUrl(path: string | null) {
   return url;
 }
 
-/** A small round play button with a progress ring, WhatsApp-voice-note style. */
+/** Save a voice note to the device, with the name the server gives it ("Mummy 12 Dec 2026, 8.14 PM.mp3"). */
+export async function downloadAudio(path: string) {
+  const res = await fetch(`/api${path}?download=1`, { headers: { Authorization: `Bearer ${getToken()}` } });
+  if (!res.ok) throw new Error('Couldn’t save that voice note. Try again.');
+  const cd = res.headers.get('Content-Disposition') ?? '';
+  const star = cd.match(/filename\*=UTF-8''([^;]+)/);
+  const name = star ? decodeURIComponent(star[1]) : cd.match(/filename="([^"]+)"/)?.[1] ?? 'voice-note';
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement('a'), { href: url, download: name });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
+/** ▶ drawn as text, not the blue emoji: colour stays for meaning. */
+export const PLAY = '▶\uFE0E';
+
+/** How a voice the family sent is named in lists: what it was, without repeating who sent it. */
+export const voiceTitle = (v: Pick<SentVoice, 'kind' | 'label'>) => (v.kind === 'reply' ? 'Reply' : v.kind === 'hello' ? 'Hello' : v.kind === 'wish' ? 'Wish' : `“${v.label}”`);
+
+/** Where the family's voice is: waiting for the parent's tap, sent, seen (WhatsApp's read receipt), or not reached. */
+export function sentStatus(v: Pick<SentVoice, 'status'>, parentName: string): { text: string; tone: 'ok' | 'wait' | 'muted' | 'bad'; icon: IconName } {
+  switch (v.status) {
+    case 'waiting': return { text: `Waiting for ${parentName} to tap ${PLAY}`, tone: 'wait', icon: 'clock' };
+    case 'expired': return { text: `Didn’t reach ${parentName}`, tone: 'muted', icon: 'x' };
+    case 'failed': return { text: 'Couldn’t be sent', tone: 'bad', icon: 'alert' };
+    case 'read': return { text: 'Seen', tone: 'ok', icon: 'check' };
+    case 'delivered': return { text: 'Delivered', tone: 'muted', icon: 'check' };
+    default: return { text: 'Sent', tone: 'muted', icon: 'check' };
+  }
+}
+
+/** A small round play button with a progress line, WhatsApp-voice-note style. */
 export function VoicePlay({ id, src, seconds, label, onPlay }: { id?: string; src?: string; seconds: number; label: string; onPlay?: () => void }) {
   const [load, setLoad] = useState(false);
   const url = useClipUrl(load ? src ?? `/voice/${id}/audio` : null);
@@ -135,9 +168,28 @@ function RecLive({ secs, onStop }: { secs: number; onStop: () => void }) {
 }
 
 /**
- * Record → listen back → save to the library, or (reply) send straight to the parent's WhatsApp.
+ * What a recording is for:
+ *  - library: kept, to play with reminders and check-ins
+ *  - send: straight to the parent now (a hello, or a reply to their voice note)
+ *  - wish: goes with a birthday or anniversary wish
+ *  - reminder: kept in the library and played with the reminder being edited
  */
-export function VoiceRecorder({ parentId, parentName, onSaved, reply }: { parentId: string; parentName: string; onSaved: () => void; reply?: { noteId: string | null } }) {
+export type RecorderMode =
+  | { kind: 'library' }
+  | { kind: 'send'; noteId: string | null; windowOpen: boolean }
+  | { kind: 'wish' }
+  | { kind: 'reminder'; label: string };
+
+export interface Recorded { id: string; seconds: number; waiting?: boolean }
+
+/** Record → listen back → save, or send straight to the parent's WhatsApp. */
+export function VoiceRecorder({ parentId, parentName, mode, onSaved, compact }: {
+  parentId: string;
+  parentName: string;
+  mode: RecorderMode;
+  onSaved: (r: Recorded) => void;
+  compact?: boolean;
+}) {
   const [clip, setClip] = useState<{ blob: Blob; seconds: number; base64: () => Promise<string> } | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -147,6 +199,17 @@ export function VoiceRecorder({ parentId, parentName, onSaved, reply }: { parent
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
+  const prompt: Record<RecorderMode['kind'], [string, string]> = {
+    library: ['Record a voice note', `Up to a minute. “${parentName}, dawai le lo, main yaad kar raha hoon.”`],
+    send: [
+      mode.kind === 'send' && mode.noteId ? 'Reply in your voice' : 'Say it in your voice',
+      mode.kind === 'send' && !mode.windowOpen ? `${parentName} gets a ${PLAY} button on WhatsApp, and hears you on tapping it.` : `It reaches ${parentName} on WhatsApp now.`,
+    ],
+    wish: ['Record your wish', `${parentName} hears it that morning, with your words.`],
+    reminder: ['Record it in your voice', 'Plays just before this reminder.'],
+  };
+  const [title, sub] = prompt[mode.kind];
+
   async function save() {
     if (!clip) return;
     setSaving(true);
@@ -154,11 +217,15 @@ export function VoiceRecorder({ parentId, parentName, onSaved, reply }: { parent
     try {
       const data = await clip.base64();
       const body = { mime: clip.blob.type, seconds: clip.seconds, data };
-      if (reply) await api(`/parents/${parentId}/voice-reply`, { body: { ...body, noteId: reply.noteId } });
-      else await api(`/parents/${parentId}/voice`, { body: { ...body, label: label.trim() || `For ${parentName}` } });
+      let res: { id: string; waiting?: boolean };
+      if (mode.kind === 'send') res = await api(`/parents/${parentId}/voice-send`, { body: { ...body, noteId: mode.noteId } });
+      else if (mode.kind === 'wish') res = await api(`/parents/${parentId}/voice`, { body: { ...body, kind: 'wish', label: `Wish for ${parentName}` } });
+      else if (mode.kind === 'reminder') res = await api(`/parents/${parentId}/voice`, { body: { ...body, label: mode.label.trim().slice(0, 60) || `For ${parentName}` } });
+      else res = await api(`/parents/${parentId}/voice`, { body: { ...body, label: label.trim() || `For ${parentName}` } });
+      const seconds = clip.seconds;
       setClip(null);
       setLabel('');
-      onSaved();
+      onSaved({ ...res, seconds });
     } catch (e) {
       setError({ text: (e as Error).message, plan: e instanceof ApiError && e.status === 402 });
     } finally {
@@ -168,25 +235,26 @@ export function VoiceRecorder({ parentId, parentName, onSaved, reply }: { parent
 
   if (!mic.supported) return <p className="tiny">This browser can’t record audio. Try Chrome or Safari.</p>;
   const state = mic.recording ? 'recording' : clip ? 'review' : 'idle';
+  const send = mode.kind === 'send';
 
   return (
-    <div className={`recorder ${state}${reply ? ' reply' : ''}`}>
+    <div className={`recorder ${state}${send ? ' reply' : ''}${compact ? ' compact' : ''}`}>
       {state === 'idle' && (
         <button type="button" className="rec-btn" onClick={mic.start}>
-          <span className="rec-dot"><Icon name="mic" size={18} /></span>
-          {reply
-            ? <span><b>Reply in your voice</b><span className="tiny" style={{ display: 'block' }}>It reaches {parentName} on WhatsApp as a voice note.</span></span>
-            : <span><b>Record a voice note</b><span className="tiny" style={{ display: 'block' }}>Up to a minute. “{parentName}, dawai le lo, main yaad kar raha hoon.”</span></span>}
+          <span className="rec-dot"><Icon name="mic" size={compact ? 15 : 18} /></span>
+          <span><b>{title}</b><span className="tiny" style={{ display: 'block' }}>{sub}</span></span>
         </button>
       )}
       {state === 'recording' && <RecLive secs={mic.secs} onStop={mic.stop} />}
       {state === 'review' && preview && (
         <div className="rec-review">
           <audio src={preview} controls />
-          {!reply && <input className="input" placeholder={`Name it, e.g. “Good morning, ${parentName}”`} value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} />}
+          {mode.kind === 'library' && <input className="input" placeholder={`Name it, e.g. “Good morning, ${parentName}”`} value={label} onChange={(e) => setLabel(e.target.value)} maxLength={60} />}
           <div className="row" style={{ gap: 8 }}>
-            <button type="button" className="btn quiet sm" onClick={() => setClip(null)}>{reply ? 'Record again' : 'Discard'}</button>
-            <button type="button" className="btn sm" disabled={saving} onClick={save}>{saving ? (reply ? 'Sending…' : 'Saving…') : reply ? `Send to ${parentName}` : 'Save'}</button>
+            <button type="button" className="btn quiet sm" onClick={() => setClip(null)}>{send ? 'Record again' : 'Discard'}</button>
+            <button type="button" className="btn sm" disabled={saving} onClick={save}>
+              {saving ? (send ? 'Sending…' : 'Saving…') : send ? `Send to ${parentName}` : mode.kind === 'library' ? 'Save' : 'Use this'}
+            </button>
           </div>
         </div>
       )}
@@ -209,10 +277,10 @@ export function VoiceLibrary({ parentId, parentName, notify }: { parentId: strin
       <div className="card-head" style={{ marginBottom: 10 }}>
         <div>
           <h2><span className="h-ic t-violet"><Icon name="mic" size={15} /></span>Your voice</h2>
-          <p className="tiny" style={{ marginTop: 2 }}>A reminder in your own voice is the one {parentName} won’t ignore. Add one to any reminder, or send it with a check-in.</p>
+          <p className="tiny" style={{ marginTop: 2 }}>A reminder in your own voice is the one {parentName} won’t ignore. Add one to any reminder.</p>
         </div>
       </div>
-      <VoiceRecorder parentId={parentId} parentName={parentName} onSaved={() => { clips.reload(); notify('Voice note saved'); }} />
+      <VoiceRecorder parentId={parentId} parentName={parentName} mode={{ kind: 'library' }} onSaved={() => { clips.reload(); notify('Voice note saved'); }} />
       {clips.data && clips.data.length > 0 && (
         <ul className="clip-list">
           {clips.data.map((c) => (
@@ -231,30 +299,55 @@ export function VoiceLibrary({ parentId, parentName, notify }: { parentId: strin
   );
 }
 
-/** Pick which clip plays with a reminder. */
-export function VoicePicker({ parentId, routineId, value, onChange }: { parentId: string; routineId: string; value: string | null; onChange: (id: string | null) => void }) {
+/**
+ * Which clip plays with a reminder: pick a saved one or record it right here. With `routineId`
+ * the choice is saved at once; without (a reminder not created yet) the dialog saves it after.
+ */
+export function VoicePicker({ parentId, parentName, routineId, routineName, value, onChange }: {
+  parentId: string;
+  parentName: string;
+  routineId?: string;
+  routineName: string;
+  value: string | null;
+  onChange: (id: string | null) => void;
+}) {
   const clips = useApi<VoiceClip[]>(`/parents/${parentId}/voice`);
+  const [recording, setRecording] = useState(false);
   const [error, setError] = useState('');
-  if (!clips.data?.length) return <p className="tiny">Record a voice note in the Care tab to play it with this reminder.</p>;
+
+  async function choose(id: string | null) {
+    setError('');
+    try {
+      if (routineId) await api(`/routines/${routineId}/voice`, { method: 'PUT', body: { voiceClipId: id } });
+      onChange(id);
+    } catch (err) {
+      setError((err as Error).message);
+    }
+  }
+
+  if (!clips.data) return null;
+  const none = clips.data.length === 0;
+  const chosen = clips.data.find((c) => c.id === value);
   return (
-    <div>
-      <select
-        className="input"
-        value={value ?? ''}
-        onChange={async (e) => {
-          const id = e.target.value || null;
-          setError('');
-          try {
-            await api(`/routines/${routineId}/voice`, { method: 'PUT', body: { voiceClipId: id } });
-            onChange(id);
-          } catch (err) {
-            setError((err as Error).message);
-          }
-        }}
-      >
-        <option value="">Text only</option>
-        {clips.data.map((c) => <option key={c.id} value={c.id}>{c.label} ({fmtSecs(c.seconds)})</option>)}
-      </select>
+    <div className="voice-picker">
+      {!none && (
+        <div className="vpk-row">
+          <select className="input" aria-label="Voice note" value={value ?? ''} onChange={(e) => choose(e.target.value || null)}>
+            <option value="">Text only</option>
+            {clips.data.map((c) => <option key={c.id} value={c.id}>{c.label} ({fmtSecs(c.seconds)})</option>)}
+          </select>
+          {chosen && <VoicePlay key={chosen.id} id={chosen.id} seconds={chosen.seconds} label={chosen.label} />}
+        </div>
+      )}
+      {none || recording ? (
+        <div className="vpk-rec">
+          <VoiceRecorder compact parentId={parentId} parentName={parentName} mode={{ kind: 'reminder', label: routineName || `For ${parentName}` }}
+            onSaved={async ({ id }) => { setRecording(false); await clips.reload(); await choose(id); }} />
+          {recording && <button type="button" className="link-btn small" onClick={() => setRecording(false)}>Cancel</button>}
+        </div>
+      ) : (
+        <button type="button" className="link-btn small vpk-new" onClick={() => setRecording(true)}><Icon name="mic" size={13} /> Record a new one</button>
+      )}
       {error && <p className="error small" style={{ marginTop: 6 }}>{error}</p>}
     </div>
   );

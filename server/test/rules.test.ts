@@ -4,7 +4,7 @@ import { consentAnswer, isEmergencyRequest, isStopRequest, normalize, parseWithR
 describe('parseWithRules — PRD examples', () => {
   it('confirms medicine with context', () => {
     expect(parseWithRules('Haan beta, breakfast ke baad le li thi.', ['MEDICINE'])).toEqual({
-      findings: [{ kind: 'confirm', done: true, note: 'after breakfast' }],
+      findings: [{ kind: 'confirm', done: true, likely: 'MEDICINE', note: 'after breakfast' }],
       confident: true,
     });
   });
@@ -26,8 +26,12 @@ describe('parseWithRules — PRD examples', () => {
 });
 
 describe('parseWithRules — yes / no', () => {
-  it.each(['haan', 'Haan ji', 'le li', 'ho gaya', '✅', 'yes'])('"%s" is yes', (msg) => {
+  it.each(['haan', 'Haan ji', 'ho gaya', '✅', 'yes'])('"%s" is yes', (msg) => {
     expect(parseWithRules(msg).findings).toEqual([{ kind: 'confirm', done: true }]);
+  });
+
+  it('"le li" is yes, and most likely about a medicine', () => {
+    expect(parseWithRules('le li').findings).toEqual([{ kind: 'confirm', done: true, likely: 'MEDICINE' }]);
   });
 
   it.each(['nahi', 'abhi nahi', 'bhool gayi', 'na', '❌'])('"%s" is no', (msg) => {
@@ -50,7 +54,7 @@ describe('parseWithRules — yes / no', () => {
 
 describe('Hindi script replies', () => {
   it('understands yes, no and readings in Devanagari', () => {
-    expect(parseWithRules('हाँ, ले ली').findings).toEqual([{ kind: 'confirm', done: true }]);
+    expect(parseWithRules('हाँ, ले ली').findings).toEqual([{ kind: 'confirm', done: true, likely: 'MEDICINE' }]);
     expect(parseWithRules('अभी नहीं').findings).toEqual([{ kind: 'confirm', done: false }]);
     expect(parseWithRules('दवा ले ली').findings).toEqual([{ kind: 'confirm', done: true, routine: 'MEDICINE' }]);
     expect(parseWithRules('शुगर 110').findings).toEqual([{ kind: 'sugar', value: 110 }]);
